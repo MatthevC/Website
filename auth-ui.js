@@ -716,6 +716,10 @@ async function mattOpenAccountManager() {
 
   let accounts = [];
   let catalog = [];
+  let rawCatalog = [];
+  const bundleDefinitions = [["Tworzenie i edycja eventów", ["events.create", "events.edit", "events.duplicate", "events.images.manage", "events.notes.manage"]], ["Publikacja i terminy eventów", ["events.publish", "events.schedule.manage", "events.autoarchive.manage"]], ["Podgląd eventów", ["events.preview.nonpublic", "events.preview.devices", "events.history.view"]], ["Zarządzanie plikami", ["downloads.create", "downloads.edit", "downloads.reorder", "downloads.notes.manage"]], ["Publikacja i podgląd plików", ["downloads.publish", "downloads.preview.nonpublic"]], ["Edycja zawartości podstron", ["page.text.edit", "page.images.manage", "page.callouts.manage", "page.layout.manage", "home.hero.manage"]], ["Nawigacja i linki", ["site.navigation.manage", "site.links.manage"]], ["Obsługa wniosków", ["cms.inbox.edit", "cms.inbox.notes", "cms.inbox.status", "cms.inbox.reply"]], ["Podgląd kont i aktywności", ["accounts.view", "accounts.sessions.view"]], ["Zarządzanie podglądem Discorda", ["discord.join.any", "discord.join.manage", "discord.join.messages.manage", "discord.join.members.manage", "discord.join.members.bulk"]], ["Zarządzanie streamerami", ["streamers.manage", "streamers.notes.manage", "streamers.publish", "streamers.preview.nonpublic", "streamers.bulk.manage"]], ["Zarządzanie moderacją", ["moderation.people.manage", "moderation.benefits.manage"]], ["Usuwanie treści moderacji", ["moderation.people.delete", "moderation.benefits.delete"]], ["Podgląd MATT LOBBY", ["lobby.view", "lobby.config.view", "lobby.conflicts.view"]], ["Konfiguracja MATT LOBBY", ["lobby.edit", "lobby.config.edit"]], ["Obsługa konfliktów", ["lobby.conflicts.create", "lobby.conflicts.edit"]], ["Podgląd historii i statystyk", ["cms.history.view", "cms.search", "statistics.view", "audit.view"]], ["Diagnostyka strony", ["cms.notifications.view", "cms.links.check", "cms.integrity.check"]], ["Narzędzia edycji CMS", ["cms.editlocks.view", "cms.forms.autosave", "cms.preview.mode"]], ["Usuwanie kopii zapasowych", ["backups.delete.manual", "backups.delete.automatic"]], ["Tworzenie kopii zapasowych", ["backups.manual.create", "backups.create"]], ["Przywracanie treści", ["cms.history.restore", "events.history.restore"]], ["Masowe operacje na treściach", ["events.bulk.manage", "downloads.bulk.manage"]], ["Usuwanie komend i regulaminów", ["commands.delete", "rules.delete", "contact.topics.delete"]], ["Zarządzanie komendami i regulaminami", ["commands.manage", "rules.manage", "contact.topics.manage"]], ["Przywracanie kopii zapasowych", ["backups.restore", "backups.import"]]];
+  const bundleMembers = id => catalog.find(x=>x.permission===id)?.members || [id];
+  const fullCount = permissions => catalog.filter(x=>x.members.every(p=>permissions.includes(p))).length;
   let dbCatalogPermissions = new Set();
   let selectedId = null;
   let accountPermissionMode = 'simple';
@@ -740,6 +744,19 @@ async function mattOpenAccountManager() {
       mergedCatalog.set(item.permission, existing ? { ...existing, ...item } : { ...item });
     });
     catalog = [...mergedCatalog.values()].filter(item => item.permission && !MATT_INVALID_PERMISSION_IDS.has(item.permission) && !item.permission.startsWith("cms.trash.")).map(item => ({...item, label: mattFriendlyPermissionLabel(item.permission) === mattReadablePermissionLabel(item.permission) && item.label && !/^(?:Events|Downloads|Discord|Backups|Accounts|Cms|Page|Site|Lobby|Streamers|Rules|Github|Contact|Commands|Moderation|Home|Statistics|Audit)\s*[—-]/i.test(item.label) ? item.label : mattFriendlyPermissionLabel(item.permission), description: item.description === "Uprawnienie modułu MATT’S WORLD" || item.description?.startsWith("Szczegółowy zakres dostępu") ? "Uprawnienie do wskazanej czynności w module." : item.description})).sort((a,b) => Number(a.sort_order || 9999) - Number(b.sort_order || 9999));
+    rawCatalog = catalog;
+    const remaining = new Map(rawCatalog.map(x=>[x.permission,x]));
+    catalog = [];
+    for (const [label, ids] of bundleDefinitions) {
+      const members = ids.filter(id=>remaining.has(id));
+      if (!members.length) continue;
+      catalog.push({...remaining.get(members[0]), label, members, description:members.map(id=>remaining.get(id).label).join(' • ')});
+      members.forEach(id=>remaining.delete(id));
+    }
+    for (const item of remaining.values()) {
+      if (catalog.length >= 50) break;
+      catalog.push({...item,members:[item.permission]});
+    }
     if (!selectedId && accounts.length) {
       selectedId = accounts.find(a => a.auth_user_id === viewerUserId)?.auth_user_id || accounts[0].auth_user_id;
     }
@@ -770,7 +787,7 @@ async function mattOpenAccountManager() {
   };
 
   const effectivePermissions = account => {
-    if (String(account?.role || "").toLowerCase() === "admin") return catalog.map(item => item.permission);
+    if (String(account?.role || "").toLowerCase() === "admin") return rawCatalog.map(item => item.permission);
     if (String(account?.role || "").toLowerCase() === "moderator") return Array.isArray(account.permissions) ? account.permissions : [];
     return [];
   };
@@ -779,7 +796,7 @@ async function mattOpenAccountManager() {
     const technical = account?.must_complete_account === true;
     if (technical) return `<span class="account-badge pending">WYMAGA KONFIGURACJI</span>`;
     if (account.role === "admin") return `<span class="account-badge admin">ADMIN · ${catalog.length} upr.</span>`;
-    if (account.role === "moderator") return `<span class="account-badge moderator">MODERATOR · ${(account.permissions || []).length} upr.</span>`;
+    if (account.role === "moderator") return `<span class="account-badge moderator">MODERATOR · ${fullCount(account.permissions || [])} upr.</span>`;
     return `<span class="account-badge user">UŻYTKOWNIK · 0 upr.</span>`;
   };
 
@@ -815,7 +832,7 @@ async function mattOpenAccountManager() {
           </button>`;
         }).join("")}</div>
       </section>
-      <section class="account-edit-panel">${selected ? renderAccountEditor(selected) : `<div class="account-empty"><strong>Wybierz konto</strong><p>Kliknij użytkownika z listy albo utwórz nowe konto tymczasowe.</p></div>`}</section>
+      <section class="account-edit-panel ${accountPermissionMode === 'advanced' ? 'account-compact-advanced' : ''}">${selected ? renderAccountEditor(selected) : `<div class="account-empty"><strong>Wybierz konto</strong><p>Kliknij użytkownika z listy albo utwórz nowe konto tymczasowe.</p></div>`}</section>
     </div>`;
 
     body.querySelectorAll("[data-account-id]").forEach(btn => btn.addEventListener("click", () => {
@@ -839,7 +856,7 @@ async function mattOpenAccountManager() {
   // Obliczaj zestawy dopiero po załadowaniu katalogu z Workera.
   // Wcześniejsza wersja wyliczała je na pustym katalogu, dlatego wszędzie było 0.
   const simplePermissionSets = permissionAreas.map((name, area) => ({name, area, desc: 'Pełny zestaw uprawnień tej kategorii'}));
-  const simpleSetPermissions = set => catalog.filter(item => permissionLocation(item.permission)[0] === set.area).map(item => item.permission);
+  const simpleSetPermissions = set => rawCatalog.filter(item => permissionLocation(item.permission)[0] === set.area).map(item => item.permission);
 
   const simpleRoles = {
     user:{label:"Użytkownik", desc:"Zwykłe konto społeczności", permissions:[]},
@@ -885,7 +902,15 @@ async function mattOpenAccountManager() {
   };
 
   const renderSelected = account => {
-    const groups = groupCatalog();
+    const moduleNames = {events:'Eventy', downloads:'Pliki do pobrania', rules:'Regulaminy', commands:'Komendy', discord:'Discord', moderation:'Moderacja', streamers:'Polecani streamerzy', contact:'Kontakt', accounts:'Konta i dostęp', audit:'Logi zmian', lobby:'MATT LOBBY', backups:'Kopie zapasowe', github:'GitHub', statistics:'Statystyki', page:'Edycja podstron', home:'Strona główna', site:'Ustawienia strony', rewards:'Nagrody'};
+    const groups = new Map();
+    for (const item of catalog) {
+      const root = item.permission.split('.')[0];
+      const group = item.permission.startsWith('cms.inbox.') ? 'Wnioski i wiadomości' : moduleNames[root] || (root === 'cms' ? 'Centrum Moderacji' : root);
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(item);
+    }
+    const orderedGroups = [...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pl'));
     const isSelf = account.auth_user_id === viewerUserId;
     const currentRole = String(account.role || "user").toLowerCase();
     const selectedPermissions = new Set(effectivePermissions(account));
@@ -904,37 +929,40 @@ async function mattOpenAccountManager() {
       return `<option value="${role}" ${active ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${m.label}${disabled ? ' — tylko administrator' : ''}</option>`;
     }).join("");
 
-    const permissionSections = [...groups.entries()].map(([group, items], groupIndex) => {
+    const permissionSections = orderedGroups.map(([group, items], groupIndex) => {
       const activeCount = currentRole === "admin"
         ? items.length
         : currentRole === "moderator"
-          ? items.filter(item => selectedPermissions.has(item.permission)).length
+          ? items.filter(item => item.members.every(p=>selectedPermissions.has(p))).length
           : 0;
 
       return `<section class="account-permission-group collapsed" data-permission-group="${mattAccountEscape(group)}">
         <header><h4>${mattAccountEscape(group)}</h4><div class="account-permission-group-tools"><span data-group-count>${activeCount}/${items.length}</span><button type="button" data-collapse-group title="Zwiń lub rozwiń">▶</button><button type="button" data-group-select title="Zaznacz całą sekcję">+ WSZYSTKO</button><button type="button" data-group-clear title="Wyczyść całą sekcję">WYCZYŚĆ</button></div></header>
         ${items.map((item, index) => {
           const sub = permissionLocation(item.permission)[1];
-          const heading = index === 0 || permissionLocation(items[index-1].permission)[1] !== sub;
-          const checked = currentRole === "admin" || (currentRole === "moderator" && selectedPermissions.has(item.permission));
+          const description = String(item.description || '').trim();
+          const usefulDescription = !/^(Uprawnienie do wskazanej czynności|Wymaga uprawnień do obsługi zgłoszeń)/i.test(description) && description;
+          const duplicateLabel = items.filter(other => other.label === item.label).length > 1;
+          const checked = currentRole === "admin" || (currentRole === "moderator" && item.members.every(p=>selectedPermissions.has(p)));
           const disabled = isSelf || currentRole !== "moderator" || !canChangePermissions;
-          const critical = mattPermissionIsCritical(item.permission);
+          const critical = item.members.some(mattPermissionIsCritical);
           const searchText = [group,sub,item.label,item.description,item.permission].filter(Boolean).join(' ').toLowerCase();
-          return `${heading ? `<h5 class="account-permission-subheading">${mattAccountEscape(sub)}</h5>` : ""}<label class="account-permission ${disabled ? 'readonly' : ''}${critical ? ' is-critical' : ''}" data-permission-search="${mattAccountEscape(searchText)}">
+          return `<label class="account-permission ${disabled ? 'readonly' : ''}${critical ? ' is-critical' : ''}" data-permission-search="${mattAccountEscape(searchText)}">
             <input type="checkbox" value="${mattAccountEscape(item.permission)}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
             <span>
               <strong>${mattAccountEscape(item.label)}${critical ? '<em class="account-permission-critical">KRYTYCZNE</em>' : ''}</strong>
-              <small>${mattAccountEscape(item.description || '')}</small>
+              ${duplicateLabel ? `<small>${mattAccountEscape(item.permission)}</small>` : ''}
+              ${usefulDescription ? `<small>${mattAccountEscape(description)}</small>` : ''}
             </span>
           </label>`;
         }).join("")}
       </section>`;
     }).join("");
 
-    const permissionCount = currentRole === "admin" ? catalog.length : currentRole === "moderator" ? selectedPermissions.size : 0;
+    const permissionCount = currentRole === "admin" ? catalog.length : currentRole === "moderator" ? fullCount([...selectedPermissions]) : 0;
     const copyPermissionSources = accounts
       .filter(source => source.auth_user_id !== account.auth_user_id && String(source.role || '').toLowerCase() === 'moderator')
-      .map(source => `<option value="${mattAccountEscape(source.auth_user_id)}">${mattAccountEscape(source.username || source.email || 'Moderator')} · ${(source.permissions || []).length} upr.</option>`).join('');
+      .map(source => `<option value="${mattAccountEscape(source.auth_user_id)}">${mattAccountEscape(source.username || source.email || 'Moderator')} · ${fullCount(source.permissions || [])} upr.</option>`).join('');
     const canCopyPermissions = !isSelf && canChangePermissions && canAccount("accounts.permissions.copy") && Boolean(copyPermissionSources);
 
     return `<div class="account-editor-head">
@@ -949,15 +977,15 @@ async function mattOpenAccountManager() {
       ${isSelf ? `<div class="account-protection-note"><strong>🔒 OCHRONA WŁASNEGO KONTA</strong><span>Nie możesz z tego panelu odebrać sobie roli administratora ani zmienić własnych uprawnień.</span></div>` : ''}
 
       <div class="account-section-heading">
-        <div><small>ROLA UŻYTKOWNIKA</small><h4>${meta.label}</h4></div>
+        <div><h4>${meta.label}</h4></div>
         <span>${isSelf ? 'TYLKO PODGLĄD' : 'WYBIERZ ROLĘ Z LISTY'}</span>
       </div>
       <div class="account-role-select-wrap">
-        <label class="account-form-label" for="account-role-select">Wybór roli</label>
+        <label class="account-form-label" for="account-role-select">Rola użytkownika</label>
         <select id="account-role-select" name="account-role-choice" class="account-role-select" ${!canChangeRole ? 'disabled' : ''}>
           ${roleOptions}
         </select>
-        <div class="account-role-help">${isSelf ? 'To jest Twoje konto — zmiana własnej roli jest zablokowana.' : canChangeRole ? 'Wybierz jedną rolę z listy. Dla Moderatora możesz niżej zaznaczyć dokładne uprawnienia.' : 'Nie masz uprawnienia do zmiany roli tego konta.'}</div>
+        <div class="account-role-help">${isSelf ? 'To jest Twoje konto — zmiana własnej roli jest zablokowana.' : canChangeRole ? '' : 'Nie masz uprawnienia do zmiany roli tego konta.'}</div>
       </div>
       <div class="account-role-note" data-role-note></div>
 
@@ -974,13 +1002,8 @@ async function mattOpenAccountManager() {
         <div><small>SZYBKIE USTAWIENIE</small><strong>Skopiuj zestaw uprawnień z innego Moderatora</strong><span>Checkboxy zostaną podmienione w formularzu. Nic nie zapisze się bez kliknięcia „ZAPISZ ROLĘ I UPRAWNIENIA”.</span></div>
         <div><select data-copy-permissions-source aria-label="Moderator źródłowy"><option value="">Wybierz moderatora…</option>${copyPermissionSources}</select><button type="button" data-copy-permissions>SKOPIUJ UPRAWNIENIA</button></div>
       </div>` : ''}
-      <div class="account-advanced-guide">
-        <strong>SZYBKA EDYCJA UPRAWNIEŃ</strong>
-        <span>Rozwiń jedną z pięciu kategorii. Uprawnienia są uporządkowane według czynności i podstron. Uwaga: pełny zakres modułu może obejmować także usuwanie.</span>
-        <div class="account-area-cards">
-          ${[...groups.keys()].map(g=>`<button type="button" data-jump-group="${mattAccountEscape(g)}">${mattAccountEscape(g)}</button>`).join('')}
-        </div>
-      </div>
+      <div class="account-filter-bar"><label for="account-access-filter">Pokaż:</label><select id="account-access-filter" data-access-filter><option value="all">Wszystkie uprawnienia</option><option value="active">Tylko aktywne</option><option value="inactive">Tylko nieaktywne</option><option value="critical">Tylko krytyczne</option></select><button type="button" data-toggle-all-groups>Rozwiń / zwiń wszystkie</button></div>
+      <p class="account-no-permissions" data-no-permissions hidden>Brak uprawnień pasujących do filtrów.</p>
       <div class="account-permissions" data-permissions>${permissionSections}</div>
 
       <div class="account-section-heading account-security-heading">
@@ -1045,7 +1068,7 @@ async function mattOpenAccountManager() {
         const permissions=new Set(role === "moderator" ? (account.permissions || []) : []);
         const rolePermissions=simpleRoles[role]?.permissions;
         if(rolePermissions===null){
-          catalog.forEach(x=>permissions.add(x.permission));
+          rawCatalog.forEach(x=>permissions.add(x.permission));
         }else{
           (rolePermissions||[]).forEach(p=>permissions.add(p));
         }
@@ -1068,7 +1091,7 @@ async function mattOpenAccountManager() {
         if ((role!==account.role && !canAccount("accounts.role.change")) || (role==="admin" && !viewerIsAdmin)) return;
         const rolePermissions=simpleRoles[role].permissions;
         if(rolePermissions) rolePermissions.forEach(p=>selected.add(p));
-        else if(rolePermissions===null) catalog.forEach(x=>selected.add(x.permission));
+        else if(rolePermissions===null) rawCatalog.forEach(x=>selected.add(x.permission));
         body.querySelectorAll('[data-simple-group]').forEach(cb => {
           const set = simplePermissionSets[Number(cb.dataset.simpleGroup)];
           if (cb.checked) simpleSetPermissions(set).forEach(p=>selected.add(p));
@@ -1102,20 +1125,38 @@ async function mattOpenAccountManager() {
     const permissionSearch = body.querySelector("[data-permission-search-input]");
 
     const selectedRole = () => roleSelect?.value || String(account.role || "user");
+    let baseline = new Set(account.permissions || []);
+    const boxes = () => [...body.querySelectorAll('[data-permissions] input[type=checkbox]')];
+    const collect = () => {
+      const result = new Set(baseline);
+      for (const cb of boxes()) if (cb.dataset.touched === '1') {
+        for (const id of bundleMembers(cb.value)) cb.checked ? result.add(id) : result.delete(id);
+      }
+      return [...result];
+    };
+    const showPartial = () => boxes().forEach(cb=>{
+      const ids=bundleMembers(cb.value);
+      cb.indeterminate=selectedRole()==='moderator' && cb.dataset.touched!=='1' && ids.some(id=>baseline.has(id)) && !ids.every(id=>baseline.has(id));
+      cb.title=cb.indeterminate?'Częściowy dostęp — pozostanie bez zmian, dopóki nie zmienisz zaznaczenia.':'';
+    });
 
     const applyPermissionFilter = () => {
       const needle = String(permissionSearch?.value || "").trim().toLowerCase();
       body.querySelectorAll(".account-permission-group").forEach(group => {
         let visible = 0;
         group.querySelectorAll(".account-permission").forEach(item => {
-          const match = !needle || String(item.dataset.permissionSearch || "").includes(needle);
+          const filter = body.querySelector('[data-access-filter]')?.value || 'all';
+          const checked = item.querySelector('input').checked || item.querySelector('input').indeterminate;
+          const match = (!needle || String(item.dataset.permissionSearch || "").includes(needle)) && (filter === 'all' || (filter === 'active' && checked) || (filter === 'inactive' && !checked) || (filter === 'critical' && item.classList.contains('is-critical')));
           item.hidden = !match;
           if (match) visible += 1;
         });
         group.hidden = visible === 0;
-        if (needle && visible) { group.classList.remove('collapsed'); group.querySelector('[data-collapse-group]').textContent='▼'; }
+        if ((needle || body.querySelector('[data-access-filter]')?.value !== 'all') && visible) { group.classList.remove('collapsed'); group.querySelector('[data-collapse-group]').textContent='▼'; }
         group.querySelectorAll('.account-permission-subheading').forEach(h => { let el=h.nextElementSibling, any=false; while(el && !el.classList.contains('account-permission-subheading')) { if(!el.hidden) any=true; el=el.nextElementSibling; } h.hidden=!any; });
       });
+      const empty = body.querySelector('[data-no-permissions]');
+      if (empty) empty.hidden = [...body.querySelectorAll('.account-permission-group')].some(g => !g.hidden);
     };
 
     const syncPermissionUi = () => {
@@ -1155,13 +1196,14 @@ async function mattOpenAccountManager() {
       const copySelect = body.querySelector('[data-copy-permissions-source]');
       if (copyButton) copyButton.disabled = role !== "moderator" || !canChangePermissions;
       if (copySelect) copySelect.disabled = role !== "moderator" || !canChangePermissions;
+      showPartial();
       applyPermissionFilter();
 
       if (note) {
         note.innerHTML = role === "admin"
           ? `<strong>Administrator</strong> ma automatycznie wszystkie ${catalog.length} uprawnień. Poniższa lista jest pełnym podglądem zakresu dostępu.`
           : role === "moderator"
-            ? `<strong>Moderator</strong> otrzymuje wyłącznie zaznaczone czynności. Każde niezaznaczone działanie jest ukrywane i blokowane w panelu strony zgodnie z przydzielonym zakresem.`
+            ? `<strong>Moderator</strong> otrzymuje wyłącznie zaznaczone czynności. Pakiety łączą powiązane czynności. Kreska oznacza częściowy dotychczasowy dostęp; pozostaje bez zmian do kliknięcia. Zaznaczenie pakietu nadaje wszystkie wymienione czynności.`
             : `<strong>Użytkownik</strong> nie ma dostępu do narzędzi administracyjnych. Lista poniżej pokazuje, jakie możliwości można później nadać po zmianie roli na Moderatora.`;
       }
     };
@@ -1171,9 +1213,9 @@ async function mattOpenAccountManager() {
     body.querySelectorAll('[data-preview-role-view]').forEach(previewBtn => previewBtn.addEventListener('click', () => {
       const role = selectedRole();
       const permissions = role === 'admin'
-        ? catalog.map(item => item.permission)
+        ? rawCatalog.map(item => item.permission)
         : role === 'moderator'
-          ? [...body.querySelectorAll('[data-permissions] input[type="checkbox"]:checked')].map(input => input.value)
+          ? collect()
           : [];
       sessionStorage.setItem('matt_preview_as_moderator', JSON.stringify({
         username: account.username || 'Podgląd roli',
@@ -1182,35 +1224,41 @@ async function mattOpenAccountManager() {
       location.reload();
     }));
 
-    roleSelect?.addEventListener("change", syncPermissionUi);
-    body.querySelectorAll("[data-permissions] input[type=checkbox]").forEach(input => input.addEventListener("change", syncPermissionUi));
+    roleSelect?.addEventListener("change", () => { if(selectedRole()==="moderator") boxes().forEach(cb=>{cb.checked=bundleMembers(cb.value).every(id=>baseline.has(id)); delete cb.dataset.touched;}); syncPermissionUi(); });
+    body.querySelectorAll("[data-permissions] input[type=checkbox]").forEach(input => input.addEventListener("change", () => { input.dataset.touched="1"; syncPermissionUi(); }));
 
     selectAll?.addEventListener("click", () => {
       if (selectedRole() !== "moderator" || !canChangePermissions) return;
-      body.querySelectorAll("[data-permissions] input[type=checkbox]").forEach(cb => { cb.checked = true; });
+      body.querySelectorAll("[data-permissions] input[type=checkbox]").forEach(cb => { cb.checked = true; cb.dataset.touched="1"; });
       syncPermissionUi();
     });
 
     clearAll?.addEventListener("click", () => {
       if (selectedRole() !== "moderator" || !canChangePermissions) return;
-      body.querySelectorAll("[data-permissions] input[type=checkbox]").forEach(cb => { cb.checked = false; });
+      body.querySelectorAll("[data-permissions] input[type=checkbox]").forEach(cb => { cb.checked = false; cb.dataset.touched="1"; });
       syncPermissionUi();
     });
 
     body.querySelectorAll(".account-permission-group").forEach(group => {
       group.querySelector("[data-group-select]")?.addEventListener("click", () => {
         if (selectedRole() !== "moderator" || !canChangePermissions) return;
-        group.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = true; });
+        group.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = true; cb.dataset.touched="1"; });
         syncPermissionUi();
       });
       group.querySelector("[data-group-clear]")?.addEventListener("click", () => {
         if (selectedRole() !== "moderator" || !canChangePermissions) return;
-        group.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = false; });
+        group.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = false; cb.dataset.touched="1"; });
         syncPermissionUi();
       });
     });
 
     permissionSearch?.addEventListener("input", applyPermissionFilter);
+    body.querySelector('[data-access-filter]')?.addEventListener('change', applyPermissionFilter);
+    body.querySelector('[data-toggle-all-groups]')?.addEventListener('click', () => {
+      const groups = [...body.querySelectorAll('.account-permission-group:not([hidden])')];
+      const expand = groups.some(g => g.classList.contains('collapsed'));
+      groups.forEach(g => { g.classList.toggle('collapsed', !expand); g.querySelector('[data-collapse-group]').textContent = expand ? '▼' : '▶'; });
+    });
 
     body.querySelector("[data-copy-permissions]")?.addEventListener("click", () => {
       if (!canChangePermissions || !canAccount("accounts.permissions.copy") || selectedRole() !== "moderator") return;
@@ -1219,9 +1267,9 @@ async function mattOpenAccountManager() {
       const message = body.querySelector("[data-account-message]");
       if (!source) { if (message) message.textContent = "Wybierz Moderatora, z którego chcesz skopiować uprawnienia."; return; }
       const sourcePermissions = new Set(Array.isArray(source.permissions) ? source.permissions : []);
-      body.querySelectorAll("[data-permissions] input[type=checkbox]").forEach(cb => { cb.checked = sourcePermissions.has(cb.value); });
+      baseline = sourcePermissions; boxes().forEach(cb => { cb.checked = bundleMembers(cb.value).every(id=>baseline.has(id)); delete cb.dataset.touched; });
       syncPermissionUi();
-      if (message) message.textContent = `Skopiowano ${(source.permissions || []).length} uprawnień z konta ${source.username || source.email || 'Moderator'}. Kliknij ZAPISZ, aby zatwierdzić.`;
+      if (message) message.textContent = `Skopiowano ${fullCount(source.permissions || [])} pełnych pakietów uprawnień z konta ${source.username || source.email || 'Moderator'}. Kliknij ZAPISZ, aby zatwierdzić.`;
     });
 
     syncPermissionUi();
@@ -1315,7 +1363,7 @@ async function mattOpenAccountManager() {
       const message = body.querySelector("[data-account-message]");
       const role = canChangeRole ? selectedRole() : String(account.role || "user").toLowerCase();
       const selectedPermissions = role === "moderator"
-        ? (canChangePermissions ? [...body.querySelectorAll("[data-permissions] input:checked")].map(x => x.value) : (Array.isArray(account.permissions) ? account.permissions : []))
+        ? (canChangePermissions ? collect() : (Array.isArray(account.permissions) ? account.permissions : []))
         : [];
 
       button.disabled = true;
