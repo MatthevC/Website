@@ -1,0 +1,74 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function mainAdmin() { return signedIn() && request.auth.uid == '6UYgp0Lj7NMDRbIK3UBr40oNRLq2'; }
+    function profile() { return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data; }
+    function staff() { return signedIn() && (mainAdmin() || profile().role == 'admin' || profile().role == 'moderator'); }
+    function perm(p) { return mainAdmin() || (signedIn() && profile().role == 'moderator' && p in profile().permissions); }
+    function publicCms(k) { return k in ['navigation','site_links','home_hero_image','commands','contact_topics','discord_channels','discord_join_preview','discord_join_bubbles','downloads_config','streamers','moderators','moderator_benefits','page_layout','reward_graphics','site_maintenance']; }
+    function cmsEdit(k) {
+      return mainAdmin() || (
+        k == 'event_workflow' && (perm('events.edit') || perm('events.publish')) ||
+        k == 'cms_trash' && (perm('cms.trash.view') || perm('cms.trash.restore')) ||
+        k == 'cms_edit_locks' && perm('cms.locks.manage') ||
+        k == 'streamers' && perm('streamers.manage') ||
+        k == 'downloads_config' && perm('downloads.edit') ||
+        k == 'contact_topics' && perm('contact.topics.manage') ||
+        k == 'discord_channels' && perm('discord.channels.manage') ||
+        k == 'discord_join_preview' && perm('discord.join.manage') ||
+        k == 'discord_join_bubbles' && perm('discord.join.manage') ||
+        k == 'navigation' && perm('site.navigation.manage') ||
+        k == 'site_links' && perm('site.links.manage') ||
+        k == 'home_hero_image' && perm('home.hero.manage') ||
+        k == 'page_layout' && perm('page.layout.manage') ||
+        k == 'commands' && perm('commands.manage') ||
+        k == 'site_maintenance' && perm('site.maintenance.manage')
+      );
+    }
+    match /profiles/{uid} {
+      allow get: if mainAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list: if mainAdmin();
+      allow write: if false;
+    }
+    match /matt_permission_catalog/{id} { allow read: if signedIn(); allow write: if false; }
+    match /cms_data/{key} {
+      allow get: if publicCms(key) || mainAdmin() || (staff() && (key == 'event_workflow' && (perm('events.edit') || perm('events.publish')) || key == 'cms_trash' && perm('cms.trash.view') || key == 'cms_edit_locks' && perm('cms.locks.manage')));
+      allow list: if mainAdmin();
+      allow create, update: if cmsEdit(key) && request.resource.data.keys().hasOnly(['key','data','updated_at']) && request.resource.data.key == key;
+      allow delete: if cmsEdit(key);
+    }
+    match /events/{id} { allow read: if true; allow create, update, delete: if mainAdmin() || perm('events.edit'); }
+    match /matt_lobby_game_config/{id} { allow read: if signedIn(); allow write: if mainAdmin() || perm('lobby.config.edit'); }
+    match /matt_lobby_conflicts/{id} {
+      allow read: if signedIn();
+      allow create: if mainAdmin() || perm('lobby.conflicts.create');
+      allow update: if mainAdmin() || perm('lobby.conflicts.edit');
+      allow delete: if mainAdmin() || perm('lobby.conflicts.delete');
+    }
+    match /rewards/{id} { allow read: if true; allow write: if mainAdmin(); }
+    match /matt_contact_submissions/{id} { allow read, write: if false; }
+    match /cms_backups/{id} { allow read, write: if false; }
+    function bonusOwner(id) { return staff() && id.matches('^[0-9]{4}-[1-6]_' + request.auth.uid + '$'); }
+    function bonusScore(id) { return get(/databases/$(database)/documents/bonus_scores/$(id)).data; }
+    function validReward(r) {
+      return (exists(/databases/$(database)/documents/bonus_config/rewards) && r in get(/databases/$(database)/documents/bonus_config/rewards).data.items) || (!exists(/databases/$(database)/documents/bonus_config/rewards) && r in ['Paysafecard','Steam Card','Bon Empik','Bon Pyszne.pl','Bon Media Expert','Bon Sizeer']);
+    }
+    match /bonus_config/{id} { allow read: if staff(); }
+    match /bonus_rank/{id} { allow read: if staff(); }
+    match /bonus_results/{id} { allow get: if bonusOwner(id); }
+    // Deadline: midnight in Europe/Warsaw following the 15th.
+    function bonusClaimDeadline(p) {
+      let y = int(p.split('-')[0]);
+      let n = int(p.split('-')[1]);
+      let m = n == 6 ? 1 : n * 2 + 1;
+      return timestamp.date(y + (n == 6 ? 1 : 0), m, 16) - duration.value((m == 5 || m == 7 || m == 9) ? 2 : 1, 'h');
+    }
+    match /bonus_claims/{id} {
+      allow get: if bonusOwner(id);
+      allow create: if bonusOwner(id) && request.resource.data.keys().hasOnly(['uid','period','reward']) && request.resource.data.keys().hasAll(['uid','period','reward']) && request.resource.data.uid == request.auth.uid && id == request.resource.data.period + '_' + request.auth.uid && request.resource.data.period.matches('^[0-9]{4}-[1-6]$') && request.time < bonusClaimDeadline(request.resource.data.period) && bonusScore(id).published == true && bonusScore(id).total >= 50 && validReward(request.resource.data.reward);
+    }
+    match /bonus_codes/{id} { allow get: if bonusOwner(id); }
+    match /{document=**} { allow read, write: if mainAdmin(); }
+  }
+}

@@ -155,5 +155,5 @@ async function uploadEventToGitHub(file){
  try{const token=await user.getIdToken();const r=await fetch(ACCOUNT_WORKER+'/events/image',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':file.type},body:file});const data=await r.json();if(!r.ok||!data.ok)return fail(data.error||'Nie udało się zapisać grafiki.');return {data,error:null};}catch(e){return fail(e.message||String(e));}
 }
 const facade={cmsBackupRequest:async(name,args={})=>{const r=await accountRequest('/cms/backup',{name,args});return {data:r.data?.data??null,error:r.error};},uploadEventToGitHub,uploadModeratorToGitHub,lobbySyncRequest:(selectedGame)=>accountRequest('/lobby/sync',{selectedGame}),lobbySyncStatus:()=>accountRequest('/lobby/status',{}),auth:authApi,from:(name)=>new Query(name),readCmsFromServer,readLobbyConfigFromServer,rpc,functions:{invoke:async(name,options={})=>name==='admin-manage-users'?accountRequest('/accounts/action',options.body):unsupported('Funkcja '+name)},storage:storageApi};
-window.firebaseClient=facade;window.__mattFirebaseReady=ready;window.__mattFirebaseMigrationIncomplete=true;
+window.mattBonusDB=async()=>{await ready;return {f:sdk.f,db,auth};};window.firebaseClient=facade;window.__mattFirebaseReady=ready;window.__mattFirebaseMigrationIncomplete=true;
 })();
