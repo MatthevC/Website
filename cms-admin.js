@@ -4543,14 +4543,18 @@
         return test.getFullYear()===year && test.getMonth()===month-1 && test.getDate()===day;
       };
       const validateEventDates = (showMessage=false) => {
+        let firstInvalid=null;
         for(const name of eventDateNames){
           const input=form.elements[name];
           if(!input || input.disabled) continue;
+          // Clear previous custom error before checking native validity.
+          input.setCustomValidity('');
           const invalid=input.validity.badInput || !eventDateValid(input.value) || (input.value && !input.validity.valid);
           input.setCustomValidity(invalid?'Wpisz poprawną datę z czterocyfrowym rokiem (0001–9999).':'');
-          if(invalid){if(showMessage)input.reportValidity();return false;}
+          if(invalid && !firstInvalid) firstInvalid=input;
         }
-        return true;
+        if(firstInvalid && showMessage) firstInvalid.reportValidity();
+        return !firstInvalid;
       };
       eventDateNames.forEach(name=>{
         const input=form.elements[name];if(!input)return;
