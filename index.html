@@ -270,7 +270,7 @@
     const role = event?.detail?.role || window.currentUserRole || 'guest';
     if (loaded || (role !== 'admin' && role !== 'moderator')) return;
     loaded = true;
-    ['cms-admin.js?v=event-date-fix-1','cms-suite.js?v=gmail-settings-1'].forEach(function(src){
+    ['cms-admin.js?v=manager-return-20261214-2','cms-suite.js?v=gmail-settings-1'].forEach(function(src){
       const script = document.createElement('script');
       script.src = src;
       script.defer = true;

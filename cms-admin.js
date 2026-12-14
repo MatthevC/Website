@@ -619,12 +619,21 @@
     el._timer = setTimeout(() => el.classList.remove('show'), 2800);
   }
 
+  // Refresh the public view without navigating away from an active manager.
   async function rerender(redraw) {
-    if (!redraw) closeModal();
-    if (typeof window.render === 'function') await window.render();
-    else location.reload();
+    const keepOpen = typeof redraw === 'function';
+    const originalBody = modal && $('#cms-modal-body', modal)?.firstElementChild;
+    if (!keepOpen) closeModal();
+    try {
+      if (typeof window.render === 'function') await window.render();
+      else window.MattCMS?.applyRoute?.(currentRoute());
+    } catch (error) {
+      console.warn('Odświeżanie widoku po zapisie:', error);
+    }
+    if (keepOpen && isAdmin() && modal && $('#cms-modal-body', modal)?.firstElementChild === originalBody) {
+      await redraw();
+    }
     refreshToolbar();
-    if (redraw && modal?.classList.contains("active")) await redraw();
   }
 
   function configForRoute(route) {
@@ -4716,7 +4725,7 @@
           }
           window.MattSuite?.clearFormAutosave?.(form);
           if (savedRow?.id && window.MattSuite?.releaseEditLock) await window.MattSuite.releaseEditLock(`event:${savedRow.id}`);
-          notify(editing?'Event został zapisany.':'Event został dodany.'); const keepOpen=modal?.classList.contains('active'); try { if(window.mattRefreshEventRows) await window.mattRefreshEventRows(); if(typeof window.render==='function') await window.render(); } catch(refreshError) { console.warn('Odświeżanie strony po zapisie eventu:',refreshError); } if(keepOpen) await draw(); refreshToolbar();
+          notify(editing?'Event został zapisany.':'Event został dodany.'); try { if(window.mattRefreshEventRows) await window.mattRefreshEventRows(); } catch(refreshError) { console.warn('Odświeżanie eventów:',refreshError); } await rerender(draw);
         }catch(error){notify(`Nie udało się zapisać eventu: ${error.message}`,'error');if(submit){submit.disabled=false;submit.textContent=editing?'ZAPISZ ZMIANY':'DODAJ EVENT';}}
       });
       renderPreview();
