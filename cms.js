@@ -68,7 +68,7 @@
   window.addEventListener('matt-auth-change', event => {
     deniedUntil.clear();
     if (event?.detail?.role && event.detail.role !== 'guest') {
-      refreshAll().then(ok => { if(ok) { const route=window.MattCMS?.routeKey?.(location.hash)||'home'; window.MattCMS?.applyRoute?.(route); } });
+      refreshAll().then(ok => { if(ok) { const route=window.MattCMS?.routeKey?.(window.MattRoute.hash)||'home'; window.MattCMS?.applyRoute?.(route); } });
     }
   });
 

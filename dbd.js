@@ -252,7 +252,7 @@ if(!window.MattDBDGuideNavBound){
   document.addEventListener('click',event=>{
     const link=event.target.closest('a[href="#/guides/dbd"]');
     if(!link || event.defaultPrevented || event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
-    if(window.location.hash==='#/guides/dbd' && typeof window.MattDBDGuide?.goHome==='function'){
+    if(window.MattRoute.hash==='#/guides/dbd' && typeof window.MattDBDGuide?.goHome==='function'){
       window.MattDBDGuide.goHome();
     }
   });
@@ -273,7 +273,7 @@ guideRoot.addEventListener('click',event=>{
 initHatchGuide(guideRoot);
 initCalloutGuide(guideRoot);
 // Umożliwiamy otwarcie konkretnej sekcji z odnośnika wewnętrznego.
-const requested=window.location.hash.match(/dbd-(?:addons|perks|reshade|nightlight|bp|hatch|clock|trivia-nostromo|trivia-midwich|trivia-other|queue)/)?.[0];
+const requested=window.MattRoute.hash.match(/dbd-(?:addons|perks|reshade|nightlight|bp|hatch|clock|trivia-nostromo|trivia-midwich|trivia-other|queue)/)?.[0];
 if(requested){const found=categories.find(category=>category.sections.includes(requested));if(found){showCategory(found.id);if(found.id==='software'||found.id==='trivia')setSubTab(found.id,requested)}}
 
 }

@@ -181,7 +181,7 @@
    },0);
  }
  document.addEventListener('DOMContentLoaded',()=>scheduleLoad(false));
- window.addEventListener('hashchange',()=>{ lastRewardsPage=null; scheduleLoad(false); });
+ window.addEventListener('matt-route-change',()=>{ lastRewardsPage=null; scheduleLoad(false); });
  new MutationObserver(()=>{
    const page=document.querySelector('.rewards-page');
    if(page && page!==lastRewardsPage) scheduleLoad(false);

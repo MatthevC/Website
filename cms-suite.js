@@ -359,7 +359,7 @@
   }
 
   function formDraftStorageKey(key) {
-    return `matt_cms_form_draft:${location.pathname}:${String(key || 'form')}`;
+    return `matt_cms_form_draft:${"/"}:${String(key || 'form')}`;
   }
 
   function serializeFormDraft(form) {
@@ -828,7 +828,7 @@
       });
       events.filter(e=>[e.title,e.description,e.start_date,e.end_date].filter(Boolean).join(' ').toLowerCase().includes(q)).forEach(e=>hits.push({type:'EVENT',title:e.title,detail:String(e.description||'').slice(0,220),href:`#/events/${encodeURIComponent(e.id)}`}));
       result.innerHTML=hits.length?hits.slice(0,80).map((h,i)=>`<article class="matt-search-hit"><span>${esc(h.type)}</span><div><strong>${esc(h.title)}</strong><p>${esc(h.detail)}</p></div>${h.href?`<button data-search-go="${esc(h.href)}">OTWÓRZ</button>`:`<button data-search-key="${esc(h.key)}">SZCZEGÓŁY</button>`}</article>`).join(''):'<div class="matt-center-empty">Brak wyników.</div>';
-      $$('[data-search-go]',result).forEach(btn=>btn.onclick=()=>{centerModal.classList.remove('active');location.hash=btn.dataset.searchGo;});
+      $$('[data-search-go]',result).forEach(btn=>btn.onclick=()=>{centerModal.classList.remove('active');window.MattRoute.hash=btn.dataset.searchGo;});
       $$('[data-search-key]',result).forEach(btn=>btn.onclick=()=>openKeyInspector(btn.dataset.searchKey));
     };
     $('[data-global-search-btn]',body).onclick=doSearch;
@@ -1228,7 +1228,7 @@
       const summary=item.querySelector('.cms-event-manager-summary > div');if(summary&&!summary.querySelector('.matt-status-pill'))summary.insertAdjacentHTML('beforeend',`<em class="matt-status-pill ${cls}">${label}</em>`);
       const actions=item.lastElementChild;
       if(actions&&has('events.history.view')&&!actions.querySelector('[data-suite-event-history]')){const b=document.createElement('button');b.type='button';b.dataset.suiteEventHistory=id;b.textContent='HISTORIA';b.onclick=()=>showEventHistory(id,row?.title||'Event');actions.insertBefore(b,actions.firstChild);}
-      if(actions&&has('events.duplicate')&&!actions.querySelector('[data-suite-event-duplicate]')){const b=document.createElement('button');b.type='button';b.dataset.suiteEventDuplicate=id;b.textContent='DUPLIKUJ';b.onclick=async()=>{b.disabled=true;try{await duplicateEvent(id);const close=modal.querySelector('.cms-modal-close');close?.click();setTimeout(()=>location.hash=location.hash,0);}catch(e){toast(e.message,'error');}finally{b.disabled=false;}};actions.insertBefore(b,actions.firstChild);}
+      if(actions&&has('events.duplicate')&&!actions.querySelector('[data-suite-event-duplicate]')){const b=document.createElement('button');b.type='button';b.dataset.suiteEventDuplicate=id;b.textContent='DUPLIKUJ';b.onclick=async()=>{b.disabled=true;try{await duplicateEvent(id);const close=modal.querySelector('.cms-modal-close');close?.click();setTimeout(()=>window.MattRoute.hash=window.MattRoute.hash,0);}catch(e){toast(e.message,'error');}finally{b.disabled=false;}};actions.insertBefore(b,actions.firstChild);}
       if(has('events.bulk.manage')&&!item.querySelector('[data-suite-event-select]')){const cb=document.createElement('input');cb.type='checkbox';cb.dataset.suiteEventSelect=id;cb.className='matt-bulk-check';item.prepend(cb);}
       const del=item.querySelector('[data-event-delete]');if(del)del.textContent='DO KOSZA';
     });
@@ -1287,7 +1287,7 @@
       if(form.dataset.mattSkipAutosave==='1') return;
       if(form.dataset.mattAutosaveBound==='1') return;
       const title=form.closest('.cms-modal-backdrop')?.querySelector('#cms-modal-title')?.textContent?.trim() || form.id || 'Formularz CMS';
-      const key=`generic:${form.id||'form'}:${title}:${location.hash}`;
+      const key=`generic:${form.id||'form'}:${title}:${window.MattRoute.hash}`;
       attachFormAutosave(form,key,{label:title});
       form.addEventListener('submit',()=>setTimeout(()=>{if(!document.contains(form)||!form.closest('.cms-modal-backdrop')?.classList.contains('active'))clearFormAutosave(form);},1800),{once:false});
     });
@@ -1307,7 +1307,7 @@
       if(event?.detail?.preview===true){enhanceDom();return;}
       if(!applyModeratorPreviewFromStorage())enhanceDom();
     },50));
-    window.addEventListener('hashchange',()=>setTimeout(enhanceDom,50));
+    window.addEventListener('matt-route-change',()=>setTimeout(enhanceDom,50));
     window.setInterval(refreshInboxBadge, INBOX_POLL_MS);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshInboxBadge();});
     window.addEventListener('matt-auth-change',()=>setTimeout(refreshInboxBadge,500));

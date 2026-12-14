@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="pl">
 <head>
+  <base href="/">
+  <script src="/route-clean.js?v=1"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Oficjalna strona społeczności kanału Twitch. Regulaminy, komendy, VIP, moderacja, Discord i eventy.">
@@ -247,16 +249,16 @@
   <script src="config.js?v=9"></script>
   <script src="firebase-bridge.js?v=bonus-1"></script>
 <script src="gmail-oauth-admin.js?v=1"></script>
-<script src="cms.js?v=40-viewer-lobby"></script>
-<script src="studio-blocks.js?v=45"></script>
+<script src="cms.js?v=clean-1"></script>
+<script src="studio-blocks.js?v=clean-1"></script>
 <link rel="stylesheet" href="studio-visual.css?v=50">
-<script src="studio-visual.js?v=52-sandbox-clean"></script>
-<script src="rewards-firebase.js?v=7-reward-assets-20261113"></script>
+<script src="studio-visual.js?v=clean-1"></script>
+<script src="rewards-firebase.js?v=clean-1"></script>
 <link rel="stylesheet" href="dbd.css?v=hatch-pl-names-20261111">
-<script src="dbd.js?v=hatch-pl-names-20261111"></script>
+<script src="dbd.js?v=clean-1"></script>
 <link rel="stylesheet" href="phasmophobia.css?v=1">
-<script src="phasmophobia.js?v=1"></script>
-<script src="app.js?v=110-viewer-lobby"></script>
+<script src="phasmophobia.js?v=clean-1"></script>
+<script src="app.js?v=clean-1"></script>
 <script src="matt-login-alias.js?v=1"></script>
 <script src="auth-ui.js?v=20261213-accounts-v4"></script>
 <script src="lobby-config.js?v=1"></script>
@@ -268,7 +270,7 @@
     const role = event?.detail?.role || window.currentUserRole || 'guest';
     if (loaded || (role !== 'admin' && role !== 'moderator')) return;
     loaded = true;
-    ['cms-admin.js?v=20261126-toolbar','cms-suite.js?v=proofread-20261109'].forEach(function(src){
+    ['cms-admin.js?v=clean-1','cms-suite.js?v=clean-1'].forEach(function(src){
       const script = document.createElement('script');
       script.src = src;
       script.defer = true;

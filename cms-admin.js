@@ -374,7 +374,7 @@
   }
 
   function currentRoute() {
-    const raw = location.hash.replace(/^#\/?/, '').split('?')[0].replace(/^\/+|\/+$/g, '');
+    const raw = window.MattRoute.hash.replace(/^#\/?/, '').split('?')[0].replace(/^\/+|\/+$/g, '');
     return raw || 'home';
   }
 
@@ -984,7 +984,7 @@
   function mobilePreviewUrl() {
     const url = new URL(window.location.href);
     url.searchParams.set('mattMobilePreview', '1');
-    url.hash = window.location.hash || '#/home';
+    url.hash = "";
     return url.toString();
   }
 
@@ -4416,7 +4416,7 @@
           const {error}=await window.firebaseClient.from('events').delete().eq('id',row.id);
           if(error) throw error;
           notify('Event został usunięty.');
-          if(currentRoute()===`events/${row.id}`){ location.hash='#/events'; return; }
+          if(currentRoute()===`events/${row.id}`){ window.MattRoute.hash='#/events'; return; }
           if(typeof window.render==='function') await window.render();
           await draw(); refreshToolbar();
         } catch(error){ notify(`Nie udało się usunąć eventu: ${error.message}`,'error'); btn.disabled=false; }
@@ -4631,7 +4631,7 @@
       $('[data-delete-current]',form)?.addEventListener('click',async()=>{
         if(!row?.id || !has('events.delete')) return;
         if(!confirm(`Usunąć event „${row.title||'Bez nazwy'}”?`)) return;
-        try{await eventAdminBackup(`AUTO: przed usunięciem eventu — ${row.title||'event'}`);const {error}=await window.firebaseClient.from('events').delete().eq('id',row.id);if(error)throw error;notify('Event usunięty.');if(currentRoute()===`events/${row.id}`){location.hash='#/events';return;}if(typeof window.render==='function')await window.render();await draw();refreshToolbar();}catch(error){notify(error.message,'error');}
+        try{await eventAdminBackup(`AUTO: przed usunięciem eventu — ${row.title||'event'}`);const {error}=await window.firebaseClient.from('events').delete().eq('id',row.id);if(error)throw error;notify('Event usunięty.');if(currentRoute()===`events/${row.id}`){window.MattRoute.hash='#/events';return;}if(typeof window.render==='function')await window.render();await draw();refreshToolbar();}catch(error){notify(error.message,'error');}
       });
       form.addEventListener('submit',async e=>{
         e.preventDefault(); const submit=$('button[type="submit"]',form); if(submit){submit.disabled=true;submit.textContent='ZAPISYWANIE…';}
@@ -4874,7 +4874,7 @@
   window.MattAdminTools = Object.assign(window.MattAdminTools || {}, { mountBackups: host => openBackupsManager(host), openEvents: (id) => openEventsManager(id), openDownloads: () => openDownloadsManager() });
 
   window.addEventListener('matt-auth-change', () => { if (!has('page.text.edit') && inlineEditing) cancelInlineEdit(); refreshToolbar(); });
-  window.addEventListener('hashchange', () => { if (inlineEditing) finishInlineEdit(); setTimeout(refreshToolbar, 0); });
+  window.addEventListener('matt-route-change', () => { if (inlineEditing) finishInlineEdit(); setTimeout(refreshToolbar, 0); });
   document.addEventListener('DOMContentLoaded', () => setTimeout(refreshToolbar, 0));
   setTimeout(refreshToolbar, 600);
   window.addEventListener('resize', () => { if (toolbar) applyToolbarPosition(); });

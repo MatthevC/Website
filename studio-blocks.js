@@ -2,7 +2,7 @@
 (function(){
  'use strict';
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
- const route=()=>location.hash.replace(/^#\/?/,'').split('?')[0].replace(/^\/+|\/+$/g,'')||'home';
+ const route=()=>window.MattRoute.hash.replace(/^#\/?/,'').split('?')[0].replace(/^\/+|\/+$/g,'')||'home';
  const key=r=>'studio_blocks:'+r;
  const types={text:'Tekst',image:'Zdjęcie',steps:'Instrukcja krok po kroku',columns:'Dwie kolumny',button:'Przycisk',callout:'Wyróżniona informacja'};
  const url=s=>{s=String(s||'').trim();return /^(https:\/\/[^\s<>"']+|#\/[a-z0-9/_-]+)$/i.test(s)?s:'';};
@@ -71,6 +71,6 @@
   draw();
  }
  window.MattStudioBlocks={open,render};
- window.addEventListener('hashchange',()=>setTimeout(()=>render(),150));
+ window.addEventListener('matt-route-change',()=>setTimeout(()=>render(),150));
  window.MattCMS?.ready?.then(()=>setTimeout(()=>render(),300));
 })();

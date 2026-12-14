@@ -427,7 +427,7 @@ const pages = {
 
 
 function getCommandFilterDefaults() {
-  const route = window.location.hash.split("?")[0];
+  const route = window.MattRoute.hash.split("?")[0];
 
   // Każda podstrona komend ustawia własny widok filtrów.
   // Dzięki temu przejście MODERACJA/KOMENDY -> DLA WIDZA/KOMENDY
@@ -2244,7 +2244,7 @@ function setupCommandsPage() {
     if (typeof setupGlobalPageNavigation === "function") {
       setupGlobalPageNavigation();
     }
-    if (window.MattCMS?.applyPageDecorGraphics) window.MattCMS.applyPageDecorGraphics(location.hash.replace(/^#\/?/, "") || "home");
+    if (window.MattCMS?.applyPageDecorGraphics) window.MattCMS.applyPageDecorGraphics(window.MattRoute.hash.replace(/^#\/?/, "") || "home");
   }
 
   filters.forEach(filter => filter.addEventListener("change", renderCommands));
@@ -2326,7 +2326,7 @@ function setupEmotes7tvPage() {
 }
 
 function setupGlobalPageNavigation() {
-  const currentPath = location.hash.replace(/^#\/?/, "").replace(/^\/+|\/+$/g, "");
+  const currentPath = window.MattRoute.hash.replace(/^#\/?/, "").replace(/^\/+|\/+$/g, "");
 
   // Te podstrony celowo nie korzystają z automatycznego paska nawigacji.
   if (currentPath.startsWith("rules/") || currentPath === "moderator/team") return;
@@ -2405,7 +2405,7 @@ function setupGlobalPageNavigation() {
     <div class="dixper-toc-track" aria-hidden="true"><span data-site-page-progress></span></div>
     ${headings.map((heading, index) => {
       const raw = heading.textContent.replace(/\s+/g, " ").trim();
-      const label = !isCommandsPage && index === 0 && location.hash.includes("/viewer/vip") ? "JAK ZOSTAĆ VIPEM?" : (!isCommandsPage && index === 0 && isModeratorBenefitsPage ? raw : (!isCommandsPage && index === 0 && isDiscordJoinPage ? "Wstęp" : (!isCommandsPage && index === 0 ? "Początek" : (raw.length > 34 ? `${raw.slice(0, 32)}…` : raw))));
+      const label = !isCommandsPage && index === 0 && window.MattRoute.hash.includes("/viewer/vip") ? "JAK ZOSTAĆ VIPEM?" : (!isCommandsPage && index === 0 && isModeratorBenefitsPage ? raw : (!isCommandsPage && index === 0 && isDiscordJoinPage ? "Wstęp" : (!isCommandsPage && index === 0 ? "Początek" : (raw.length > 34 ? `${raw.slice(0, 32)}…` : raw))));
       const navTarget = heading.dataset.pageNavTarget || heading.id;
       return `<button type="button" class="dixper-toc-link site-page-toc-link${index === 0 ? " active" : ""}" data-site-page-target="${navTarget}"><span>${String(index + 1).padStart(2, "0")}</span>${label}</button>`;
     }).join("")}`;
@@ -3735,7 +3735,7 @@ let __mattRenderToken = 0;
 async function render() {
   const renderToken = ++__mattRenderToken;
   document.documentElement.classList.add("matt-route-loading");
-  const raw = location.hash.replace(/^#\/?/, "");
+  const raw = window.MattRoute.hash.replace(/^#\/?/, "");
   const [rawPath, rawQuery = ""] = raw.split("?");
   const path = rawPath.replace(/^\/+|\/+$/g, "") || "";
   const eventMatch = path.match(/^events\/(.+)$/);
@@ -3966,7 +3966,7 @@ function updateLinks() {
 
   document.querySelectorAll(".main-nav a").forEach(link => {
     const href = link.getAttribute("href");
-    link.classList.toggle("active", href === location.hash);
+    link.classList.toggle("active", href === window.MattRoute.hash);
   });
 }
 
@@ -4540,7 +4540,7 @@ document.addEventListener("click", function(e) {
 
   window.addEventListener('scroll', schedule, {passive:true});
   window.addEventListener('resize', schedule);
-  window.addEventListener('hashchange', () => {
+  window.addEventListener('matt-route-change', () => {
     // Render podmienia #app. Stary portal zostanie usunięty po zniknięciu slotu.
     setTimeout(bind, 0);
   });
@@ -4611,15 +4611,15 @@ document.addEventListener("click", function(e) {
     .observe(document.body,{childList:true,subtree:true});
 })();
 
-window.addEventListener("hashchange", render);
+window.addEventListener("matt-route-change", render);
 
 // Fallback dla przeglądarek/cache: kliknięcie linku Kontakt zawsze uruchamia router.
 document.addEventListener("click", (event) => {
   const link = event.target.closest('a[href="#/contact"]');
-  if (!link) return;
+  if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  if (location.hash !== "#/contact") {
-    location.hash = "#/contact";
+  if (window.MattRoute.hash !== "#/contact") {
+    window.MattRoute.hash = "#/contact";
   } else {
     render();
   }
@@ -4628,7 +4628,7 @@ document.addEventListener("click", (event) => {
 render();
 
 
-async function setupAdminButton(){const b=document.getElementById("admin-login-btn");if(!b)return;const {data}=await firebaseClient.auth.getSession();b.textContent=data.session?"ADMIN":"ZALOGUJ";b.onclick=()=>{if(data.session)location.href="admin/index.html";else location.href="admin/login.html";};}
+async function setupAdminButton(){const b=document.getElementById("admin-login-btn");if(!b)return;const {data}=await firebaseClient.auth.getSession();b.textContent=data.session?"ADMIN":"ZALOGUJ";b.onclick=()=>{if(data.session)location.href="/admin/index.html";else location.href="/admin/login.html";};}
 setupAdminButton();
 
 

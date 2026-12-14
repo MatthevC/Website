@@ -323,7 +323,7 @@ document.addEventListener("click",async e=>{
   }
   const {error}=await firebaseClient.from("events").delete().eq("id",del.dataset.id);
   if(error){ alert("Nie udało się usunąć eventu: "+error.message); del.disabled=false; return; }
-  if(location.hash.startsWith("#/events/")) location.hash="#/events";
+  if(window.MattRoute.hash.startsWith("#/events/")) window.MattRoute.hash="#/events";
   else if(typeof window.render==="function") window.render();
   else location.reload();
  }
