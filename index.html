@@ -248,7 +248,7 @@
   <script src="image-paths.js?v=1"></script>
   <script src="config.js?v=9"></script>
   <script src="firebase-bridge.js?v=bonus-1"></script>
-<script src="gmail-oauth-admin.js?v=1"></script>
+
 <script src="cms.js?v=clean-1"></script>
 <script src="studio-blocks.js?v=clean-1"></script>
 <link rel="stylesheet" href="studio-visual.css?v=50">
@@ -270,7 +270,7 @@
     const role = event?.detail?.role || window.currentUserRole || 'guest';
     if (loaded || (role !== 'admin' && role !== 'moderator')) return;
     loaded = true;
-    ['cms-admin.js?v=clean-1','cms-suite.js?v=clean-1'].forEach(function(src){
+    ['cms-admin.js?v=event-date-fix-1','cms-suite.js?v=gmail-settings-1'].forEach(function(src){
       const script = document.createElement('script');
       script.src = src;
       script.defer = true;

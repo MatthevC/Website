@@ -559,7 +559,7 @@
     ['bots','BOTY', [['lobby','MATT LOBBY',null]].filter(()=>viewerIsAdmin() || any('lobby.conflicts.view','lobby.config.view'))],
     ['history','HISTORIA',[[ 'history','Dziennik zmian','cms.history.view'],['search','Wyszukiwarka','cms.search']]],
     ['security','BEZPIECZEŃSTWO',[[ 'alerts','Alerty','cms.notifications.view'],['integrity','Integralność','cms.integrity.check'],['maintenance','Konserwacja','site.maintenance.manage']]],
-    ['settings','USTAWIENIA',[[ 'links','Linki','cms.links.check']]]
+    ['settings','USTAWIENIA',[[ 'links','Linki','cms.links.check'], ...(viewerIsAdmin() ? [['gmail','Gmail API',null]] : [])]]
   ].map(([id,label,children])=>[id,label,children.filter(([, ,permission])=>permission === null || has(permission))]).filter(([, ,children])=>children.length);
   const centerTabs = () => centerGroups().flatMap(([, ,children])=>children);
 
@@ -603,6 +603,7 @@
       }
       else if(tab==='alerts') await renderAlerts(content);
       else if(tab==='links') await renderLinks(content);
+      else if(tab==='gmail') await renderGmail(content);
       else if(tab==='integrity') await renderIntegrity(content);
       else if(tab==='stats') await renderStats(content);
       else if(tab==='maintenance') await renderMaintenance(content);
@@ -996,6 +997,31 @@
       return {url,ok:same?response.ok:true,status:same?response.status:'OK',ms:Math.round(performance.now()-started)};
     }catch(error){return {url,ok:false,status:error?.name==='AbortError'?'TIMEOUT':'BŁĄD',ms:Math.round(performance.now()-started)};}
     finally{clearTimeout(timer);}
+  }
+
+  async function renderGmail(body) {
+    if (!viewerIsAdmin()) { body.textContent='Brak dostępu.'; return; }
+    body.innerHTML=`<div class="matt-center-note"><strong>INTEGRACJA GMAIL API</strong><p>Autoryzacja skrzynki administratora i wysyłanie wiadomości z MATT'S WORLD.</p><p>Ponowne połączenie wymaga zapisania nowego GOOGLE_REFRESH_TOKEN jako sekretu w Cloudflare. Jeżeli poczta działa, nie musisz ponawiać autoryzacji.</p></div><div class="matt-link-actions"><button type="button" class="matt-primary" data-gmail-connect>POŁĄCZ GMAIL API</button><button type="button" class="matt-primary" data-gmail-test>WYŚLIJ WIADOMOŚĆ TESTOWĄ</button></div><div class="matt-center-note" data-gmail-status role="status" aria-live="polite">Status: nie sprawdzono w tej sesji. Test wysyła wiadomość na skrzynkę administratora (maksymalnie raz na 5 minut).</div>`;
+    const connect=$('[data-gmail-connect]',body), test=$('[data-gmail-test]',body), status=$('[data-gmail-status]',body);
+    async function run(action) {
+      if (!viewerIsAdmin()) {status.textContent='Brak dostępu.';return;}
+      connect.disabled=test.disabled=true;
+      status.textContent=action==='connect'?'Rozpoczynanie autoryzacji…':'Wysyłanie wiadomości testowej…';
+      try {
+        const session=(await window.firebaseClient.auth.getSession())?.data?.session;
+        if(!session?.access_token)throw new Error('Zaloguj się ponownie.');
+        const response=await fetch('https://matt-world-auth.mateuszchrusciel95.workers.dev'+(action==='connect'?'/oauth/google/start':'/gmail/test'),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token},body:'{}'});
+        const data=await response.json();
+        if(!response.ok||!data.ok)throw new Error(data.error||'Operacja nie powiodła się.');
+        if(action==='connect') {
+          const url=new URL(data.authorizationUrl);
+          if(url.protocol!=='https:'||url.hostname!=='accounts.google.com')throw new Error('Nieprawidłowy adres autoryzacji.');
+          window.location.assign(url.href);
+        } else status.textContent='Test udany: Gmail API przyjął wiadomość do wysłania'+(data.to?' na '+data.to:'')+'.';
+      } catch(error) {status.textContent='Gmail API: '+(error.message||'Nieznany błąd');}
+      finally {connect.disabled=test.disabled=false;}
+    }
+    connect.onclick=()=>run('connect'); test.onclick=()=>run('test');
   }
 
   async function renderLinks(body) {
