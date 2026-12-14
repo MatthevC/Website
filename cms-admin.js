@@ -619,11 +619,12 @@
     el._timer = setTimeout(() => el.classList.remove('show'), 2800);
   }
 
-  async function rerender() {
-    closeModal();
+  async function rerender(redraw) {
+    if (!redraw) closeModal();
     if (typeof window.render === 'function') await window.render();
     else location.reload();
     refreshToolbar();
+    if (redraw && modal?.classList.contains("active")) await redraw();
   }
 
   function configForRoute(route) {
@@ -2068,7 +2069,7 @@
       try {
         await window.MattCMS.save(key, items);
         notify('Kolejność została zapisana.');
-        await rerender();
+        await rerender(drawList);
       } catch (e) { notify(`Nie udało się zapisać kolejności: ${e.message}`, 'error'); }
     };
 
@@ -2091,7 +2092,7 @@
         try {
           if (window.MattSuite?.trashCmsArrayItem) await window.MattSuite.trashCmsArrayItem(key, removedItem, index, label(removedItem));
           items.splice(index, 1);
-          await window.MattCMS.save(key, items); notify('Element przeniesiony do kosza.'); await rerender();
+          await window.MattCMS.save(key, items); notify('Element przeniesiony do kosza.'); await rerender(drawList);
         }
         catch (e) { notify(e.message, 'error'); }
       }));
@@ -2150,7 +2151,7 @@
           window.MattSuite?.clearFormAutosave?.(form);
           if (editLockResource && window.MattSuite?.releaseEditLock) await window.MattSuite.releaseEditLock(editLockResource);
           notify('Zapisano zmiany.');
-          await rerender();
+          await rerender(drawList);
         } catch (error) {
           notify(`Błąd zapisu: ${error.message}`, 'error');
           if (submit) { submit.disabled = false; submit.textContent = 'ZAPISZ'; }
@@ -2196,7 +2197,7 @@
         await window.MattCMS.save(key, items);
         applyBehind();
         notify(message);
-        if (close) await rerender(); else drawList();
+        if (close) await rerender(drawList); else drawList();
       } catch (e) { notify(`Błąd zapisu: ${e.message}`, 'error'); }
     };
 
@@ -2752,7 +2753,7 @@
           await window.MattCMS.save(key, next);
           items = next;
           notify('Komenda została przeniesiona do kosza.');
-          await rerender();
+          await rerender(drawList);
         } catch (error) { notify(`Błąd usuwania: ${error.message}`, 'error'); }
       }));
     };
@@ -2841,7 +2842,7 @@
           items = next;
           window.MattSuite?.clearFormAutosave?.(form);
           notify(isEdit ? 'Komenda została zapisana.' : 'Nowa komenda została dodana.');
-          await rerender();
+          await rerender(drawList);
         } catch (error) {
           notify(`Błąd zapisu: ${error.message}`, 'error');
           if (submit) { submit.disabled = false; submit.textContent = 'ZAPISZ'; }
@@ -2901,7 +2902,7 @@
         normalizeOrder();
         await window.MattCMS.save('downloads_config', config);
         notify(message);
-        if (redraw) draw(); else await rerender();
+        if (redraw) draw(); else await rerender(draw);
       } catch (error) { notify(`Błąd zapisu: ${error.message}`, 'error'); }
     };
 
@@ -2922,7 +2923,7 @@
       $('[data-reset-downloads]', modal)?.addEventListener('click', async () => {
         if (!canEdit) return notify('Brak uprawnienia do edycji plików.', 'error');
         if (!confirm('Przywrócić całą sekcję plików do wersji z GitHuba? Własne pliki CMS znikną z listy, ale backup zachowa konfigurację.')) return;
-        try { await window.MattCMS.remove('downloads_config'); notify('Przywrócono pliki z GitHuba.'); await rerender(); }
+        try { await window.MattCMS.remove('downloads_config'); notify('Przywrócono pliki z GitHuba.'); await rerender(draw); }
         catch(error){ notify(error.message,'error'); }
       });
 
@@ -3075,7 +3076,7 @@
         if(!has('contact.topics.delete')) return;
         const i=Number(b.dataset.deleteTopic); const removed=topics[i]; if(!confirm(`Przenieść temat „${removed}” do kosza?`)) return;
         if(window.MattSuite?.trashCmsArrayItem) await window.MattSuite.trashCmsArrayItem('contact_topics',removed,i,String(removed||'Temat kontaktu')); topics.splice(i,1);
-        try{await window.MattCMS.save('contact_topics',topics); notify('Temat przeniesiony do kosza.'); await rerender();}catch(e){notify(e.message,'error');}
+        try{await window.MattCMS.save('contact_topics',topics); notify('Temat przeniesiony do kosza.'); await rerender(draw);}catch(e){notify(e.message,'error');}
       }));
     };
     const editTopic = index => {
@@ -3084,7 +3085,7 @@
       const form=$('#cms-topic-form',modal);
       const refreshTopicPreview=()=>{const draft=[...topics];const v=String(form.elements.topic?.value||'').trim()||'Nowy temat';if(index>=0)draft[index]=v;else draft.push(v);const host=$('[data-cms-generic-live]',form);if(host)host.innerHTML=`<div class="contact-form cms-live-contact-preview"><label><span>TEMAT WIADOMOŚCI</span><select><option>Wybierz temat</option>${draft.map(t=>`<option${t===v?' selected':''}>${window.MattCMS.escape(t)}</option>`).join('')}</select></label></div>`;};
       form.addEventListener('input',refreshTopicPreview);refreshTopicPreview();
-      $('[data-back]',form).addEventListener('click',draw); form.addEventListener('submit',async e=>{e.preventDefault();const v=form.elements.topic.value.trim();if(index>=0)topics[index]=v;else topics.push(v);try{await window.MattCMS.save('contact_topics',topics);notify('Tematy zapisane.');await rerender();}catch(err){notify(err.message,'error');}});
+      $('[data-back]',form).addEventListener('click',draw); form.addEventListener('submit',async e=>{e.preventDefault();const v=form.elements.topic.value.trim();if(index>=0)topics[index]=v;else topics.push(v);try{await window.MattCMS.save('contact_topics',topics);notify('Tematy zapisane.');await rerender(draw);}catch(err){notify(err.message,'error');}});
     };
     draw();
   }
@@ -3512,7 +3513,7 @@
         await window.MattCMS.save('discord_channels', categories);
         applyBehind();
         notify(message);
-        if (redraw) draw(); else await rerender();
+        if (redraw) draw(); else await rerender(draw);
       } catch (e) { notify(`Błąd zapisu: ${e.message}`, 'error'); }
     };
 
@@ -3605,7 +3606,7 @@
         if (customItems.length) await window.MattCMS.save(customKey, customItems);
         else if (window.MattCMS.get(customKey, null) != null) await window.MattCMS.remove(customKey);
         notify(message || 'Komunikaty zostały zapisane.');
-        await rerender();
+        await rerender(draw);
       } catch (error) { notify(`Nie udało się zapisać: ${error.message}`, 'error'); }
     };
 
@@ -4715,7 +4716,7 @@
           }
           window.MattSuite?.clearFormAutosave?.(form);
           if (savedRow?.id && window.MattSuite?.releaseEditLock) await window.MattSuite.releaseEditLock(`event:${savedRow.id}`);
-          notify(editing?'Event został zapisany.':'Event został dodany.'); if(window.mattRefreshEventRows) await window.mattRefreshEventRows(); if(typeof window.render==='function') await window.render(); await draw(); refreshToolbar();
+          notify(editing?'Event został zapisany.':'Event został dodany.'); const keepOpen=modal?.classList.contains('active'); try { if(window.mattRefreshEventRows) await window.mattRefreshEventRows(); if(typeof window.render==='function') await window.render(); } catch(refreshError) { console.warn('Odświeżanie strony po zapisie eventu:',refreshError); } if(keepOpen) await draw(); refreshToolbar();
         }catch(error){notify(`Nie udało się zapisać eventu: ${error.message}`,'error');if(submit){submit.disabled=false;submit.textContent=editing?'ZAPISZ ZMIANY':'DODAJ EVENT';}}
       });
       renderPreview();
