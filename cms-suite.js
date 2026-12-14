@@ -1001,11 +1001,15 @@
 
   async function renderGmail(body) {
     if (!viewerIsAdmin()) { body.textContent='Brak dostępu.'; return; }
-    body.innerHTML=`<div class="matt-center-note"><strong>INTEGRACJA GMAIL API</strong><p>Autoryzacja skrzynki administratora i wysyłanie wiadomości z MATT'S WORLD.</p><p>Ponowne połączenie wymaga zapisania nowego GOOGLE_REFRESH_TOKEN jako sekretu w Cloudflare. Jeżeli poczta działa, nie musisz ponawiać autoryzacji.</p></div><div class="matt-link-actions"><button type="button" class="matt-primary" data-gmail-connect>POŁĄCZ GMAIL API</button><button type="button" class="matt-primary" data-gmail-test>WYŚLIJ WIADOMOŚĆ TESTOWĄ</button></div><div class="matt-center-note" data-gmail-status role="status" aria-live="polite">Status: nie sprawdzono w tej sesji. Test wysyła wiadomość na skrzynkę administratora (maksymalnie raz na 5 minut).</div>`;
+    body.innerHTML=`<style>
+      .matt-gmail-ui{color:#f4f4f5;font-size:15px;line-height:1.6;display:grid;gap:20px;max-width:1100px;margin:0 auto;padding:8px 0 24px}
+      .matt-gmail-ui *{box-sizing:border-box}.matt-gmail-ui h2,.matt-gmail-ui h3,.matt-gmail-ui p{margin:0}.matt-gmail-ui h2{font-size:26px;line-height:1.2;color:#fff}.matt-gmail-ui h3{font-size:18px;color:#fff}.matt-gmail-ui p{color:#c4c6ce;font-size:15px;line-height:1.65}.matt-gmail-ui .mg-panel{border:1px solid #363840;background:#191a20;border-radius:14px;padding:24px;display:grid;gap:12px}.matt-gmail-ui .mg-hero{border-top:3px solid #ff303b;background:linear-gradient(125deg,#27191d,#191a20 65%)}.matt-gmail-ui .mg-kicker{color:#ff6269;font-size:12px;font-weight:800;letter-spacing:1.6px}.matt-gmail-ui .mg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}.matt-gmail-ui .mg-grid button{margin-top:auto;min-height:48px;width:100%;font-size:14px;font-weight:800;border-radius:9px;padding:12px;white-space:normal}.matt-gmail-ui .mg-secondary{background:#24252c;color:#fff;border:1px solid #555761;cursor:pointer}.matt-gmail-ui button:disabled{opacity:.55;cursor:wait}.matt-gmail-ui .mg-status{border-left:4px solid #9297a3;padding:14px 16px;background:#111217;border-radius:8px;font-size:15px;color:#e5e7eb;overflow-wrap:anywhere}.matt-gmail-ui .mg-status[data-state=success]{border-color:#39c983;color:#a6f4c9}.matt-gmail-ui .mg-status[data-state=error]{border-color:#ff525d;color:#ffb5ba}.matt-gmail-ui .mg-status[data-state=busy]{border-color:#f4bc55}.matt-gmail-ui code{color:#f4d18a;overflow-wrap:anywhere;font-size:13px}.matt-gmail-ui button:focus-visible{outline:2px solid white;outline-offset:3px}@media(max-width:600px){.matt-gmail-ui .mg-panel{padding:16px}.matt-gmail-ui h2{font-size:22px}}
+    </style><section class="matt-gmail-ui"><header class="mg-panel mg-hero"><span class="mg-kicker">USTAWIENIA / POCZTA</span><h2>Integracja Gmail API</h2><p>Zarządzaj połączeniem skrzynki administratora i wysyłaniem wiadomości z MATT'S WORLD.</p></header><section class="mg-panel"><h3>Status połączenia</h3><div class="mg-status" data-gmail-status role="status" aria-live="polite">Nie sprawdzono w tej sesji.</div><p>Wyślij wiadomość testową, aby sprawdzić, czy Gmail API przyjmuje wiadomości do wysłania.</p></section><div class="mg-grid"><section class="mg-panel"><span class="mg-kicker">01 / DIAGNOSTYKA</span><h3>Sprawdź wysyłanie poczty</h3><p>Test wysyła wiadomość na skrzynkę administratora. Można go wykonać maksymalnie raz na 5 minut.</p><button type="button" class="matt-primary" data-gmail-test>WYŚLIJ WIADOMOŚĆ TESTOWĄ</button></section><section class="mg-panel"><span class="mg-kicker">02 / AUTORYZACJA</span><h3>Połącz konto Google</h3><p>Użyj tej opcji, gdy poczta przestanie działać lub konieczna będzie ponowna autoryzacja.</p><button type="button" class="mg-secondary" data-gmail-connect>POŁĄCZ GMAIL API</button></section></div><aside class="mg-panel"><h3>Ważne informacje</h3><p>Jeżeli poczta działa, nie musisz ponawiać autoryzacji. Ponowne połączenie wymaga zapisania nowego <code>GOOGLE_REFRESH_TOKEN</code> jako sekretu w Cloudflare.</p></aside></section>`;
     const connect=$('[data-gmail-connect]',body), test=$('[data-gmail-test]',body), status=$('[data-gmail-status]',body);
     async function run(action) {
       if (!viewerIsAdmin()) {status.textContent='Brak dostępu.';return;}
       connect.disabled=test.disabled=true;
+      status.dataset.state='busy';
       status.textContent=action==='connect'?'Rozpoczynanie autoryzacji…':'Wysyłanie wiadomości testowej…';
       try {
         const session=(await window.firebaseClient.auth.getSession())?.data?.session;
@@ -1017,8 +1021,8 @@
           const url=new URL(data.authorizationUrl);
           if(url.protocol!=='https:'||url.hostname!=='accounts.google.com')throw new Error('Nieprawidłowy adres autoryzacji.');
           window.location.assign(url.href);
-        } else status.textContent='Test udany: Gmail API przyjął wiadomość do wysłania'+(data.to?' na '+data.to:'')+'.';
-      } catch(error) {status.textContent='Gmail API: '+(error.message||'Nieznany błąd');}
+        } else {status.dataset.state='success';status.textContent='Test udany: Gmail API przyjął wiadomość do wysłania'+(data.to?' na '+data.to:'')+'.';}
+      } catch(error) {status.dataset.state='error';status.textContent='Gmail API: '+(error.message||'Nieznany błąd');}
       finally {connect.disabled=test.disabled=false;}
     }
     connect.onclick=()=>run('connect'); test.onclick=()=>run('test');
