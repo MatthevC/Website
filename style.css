@@ -12677,3 +12677,7 @@ input,select,textarea{max-width:100%;box-sizing:border-box}
 #accountManagerModal .account-area-cards{display:flex;flex-wrap:wrap;gap:8px}
 #accountManagerModal .account-area-cards button{white-space:normal;text-align:left}
 #accountManagerModal .account-permission-group-tools button{font-size:11px!important}
+
+/* MATT EVENTS: respect pagination and filter visibility. */
+#events-list .event-card[hidden],
+#events-empty[hidden] { display: none !important; }
