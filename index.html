@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Oficjalna strona społeczności kanału Twitch. Regulaminy, komendy, VIP, moderacja, Discord i eventy.">
   <title>MatthevC — Centrum społeczności</title>
-  <link rel="stylesheet" href="style.css?v=20261215-start-v1">
+  <link rel="stylesheet" href="style.css?v=20261215-login-v1">
 <style>
 /* MATT KONTAKT 2.3 — licznik nowych wniosków */
 .matt-inbox-notification{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;margin-left:7px;border-radius:99px;background:#ed303a;color:#fff;font-size:11px;font-weight:900;line-height:1;box-shadow:0 0 0 2px #161013;vertical-align:middle}
@@ -282,15 +282,19 @@
 </script>
 
 <div id="loginModal" class="login-overlay" style="display:none">
-<div class="login-modal">
-<button id="closeLogin" class="login-close">×</button>
-<h2>LOGIN</h2>
-<p>Zaloguj się nickiem lub e-mailem Firebase</p>
-<input id="loginNick" type="text" autocomplete="username" placeholder="Nick lub e-mail Firebase">
-<input id="loginPass" type="password" placeholder="Hasło">
-<button id="loginBtn" class="login-submit">ZALOGUJ</button>
-<button id="forgotPass" class="forgot-btn">Zapomniałeś hasła?</button>
-<p id="loginMsg"></p>
+<div class="login-modal matt-login-card" role="dialog" aria-modal="true" aria-labelledby="mattLoginTitle">
+<button id="closeLogin" class="login-close" type="button" aria-label="Zamknij">×</button>
+<div class="matt-login-emblem"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></div>
+<div class="matt-login-brand">MATT'S WORLD</div>
+<h2 id="mattLoginTitle">ZALOGUJ SIĘ</h2>
+<p class="matt-login-intro">Zaloguj się nickiem lub e-mailem</p>
+<label for="loginNick">Nick lub e-mail</label>
+<div class="matt-login-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg><input id="loginNick" type="text" autocomplete="username" placeholder="Nick lub e-mail"></div>
+<label for="loginPass">Hasło</label>
+<div class="matt-login-field"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><input id="loginPass" type="password" autocomplete="current-password" placeholder="Hasło"><button type="button" id="mattShowPass" aria-label="Pokaż hasło" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+<button id="loginBtn" class="login-submit" type="button">ZALOGUJ <span aria-hidden="true">→</span></button>
+<button id="forgotPass" class="forgot-btn" type="button">Zapomniałeś hasła?</button>
+<p id="loginMsg" role="status" aria-live="polite"></p>
 <div id="resetBox" style="display:none">
 <input id="resetEmail" type="email" placeholder="E-mail przypisany do konta">
 <p id="resetQuestion"></p>
@@ -298,6 +302,14 @@
 <button id="resetSend" class="login-submit">WYŚLIJ RESET HASŁA</button>
 </div>
 </div></div>
+<script>
+(() => {
+ const pass = document.getElementById('loginPass'), toggle = document.getElementById('mattShowPass'), modal = document.getElementById('loginModal');
+ const hide = () => { pass.type='password'; toggle.setAttribute('aria-pressed','false'); toggle.setAttribute('aria-label','Pokaż hasło'); };
+ toggle.addEventListener('click', () => { if(pass.type==='text') return hide(); pass.type='text'; toggle.setAttribute('aria-pressed','true'); toggle.setAttribute('aria-label','Ukryj hasło'); });
+ new MutationObserver(() => { if(!modal.classList.contains('active')) hide(); }).observe(modal,{attributes:true,attributeFilter:['class']});
+})();
+</script>
 
 <div id="idleLogoutModal" class="login-overlay" style="display:none">
  <div class="login-modal idle-warning">

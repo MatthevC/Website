@@ -12720,3 +12720,30 @@ input,select,textarea{max-width:100%;box-sizing:border-box}
  #main-nav.open a::after,#main-nav.open .nav-dropdown > button::after{display:none!important}
  #main-nav.open a:focus-visible,#main-nav.open button:focus-visible{outline:2px solid #ff4545;outline-offset:1px}
 }
+
+/* MATT — login redesign, scoped to the login dialog only */
+#loginModal {padding:12px;box-sizing:border-box;overflow:auto;}
+#loginModal .matt-login-card {box-sizing:border-box;width:440px!important;max-width:100%!important;max-height:calc(100dvh - 24px)!important;overflow:auto;padding:32px!important;border-radius:20px!important;background:radial-gradient(ellipse at 50% 0%,#321719 0%,#151518 43%,#101013 100%)!important;border:1px solid #393239!important;border-top:2px solid #ff3038!important;color:#fff;text-align:center;box-shadow:0 24px 90px #000b;}
+#loginModal .matt-login-emblem {display:grid;place-items:center;width:58px;height:58px;margin:0 auto 13px;border:1px solid #a32c35;border-radius:17px;background:#401a20;color:#ff454b;box-shadow:0 0 25px #ff303020;}
+#loginModal svg {width:20px;height:20px;flex-shrink:0;}
+#loginModal .matt-login-emblem svg {width:29px;height:29px;}
+#loginModal .matt-login-brand {font-size:11px;font-weight:800;letter-spacing:2px;color:#ff565c;}
+#loginModal h2 {font-size:27px;margin:8px 0 6px;line-height:1.2;}
+#loginModal .matt-login-intro {font-size:14px;color:#b9b9c1;margin:0 0 25px;}
+#loginModal label {display:block;text-align:left;font-size:13px;font-weight:700;color:#e5e5e9;margin:15px 0 7px;}
+#loginModal .matt-login-field {display:flex;align-items:center;gap:10px;padding:0 12px;border:1px solid #393940;border-radius:10px;background:#0b0b0e;color:#a0a0aa;min-height:50px;}
+#loginModal .matt-login-field:focus-within {border-color:#ff4148;box-shadow:0 0 0 3px #ff41481a;}
+#loginModal .matt-login-field input {flex:1;min-width:0;width:100%;margin:0!important;padding:12px 0!important;background:transparent!important;border:0!important;outline:none!important;box-shadow:none!important;font-size:16px;}
+#loginModal #mattShowPass {display:grid;place-items:center;min-width:36px;min-height:44px;background:transparent;border:0;color:#bdbdc6;cursor:pointer;padding:0;}
+#loginModal #mattShowPass[aria-pressed=true] {color:#ff5158;}
+#loginModal #loginBtn {display:flex;justify-content:center;align-items:center;gap:12px;min-height:50px;margin-top:24px;border-radius:10px;background:linear-gradient(110deg,#df1828,#ff363e);font-weight:800;box-shadow:0 8px 24px #e51d2930;}
+#loginModal #loginBtn:hover {filter:brightness(1.12);}
+#loginModal #forgotPass {color:#bdbdc6;min-height:44px;margin:8px 0 0;font-size:13px;}
+#loginModal #forgotPass:hover {color:#ff565c;}
+#loginModal #closeLogin {width:36px;height:36px;border:1px solid #38383e;border-radius:9px;background:#202025;line-height:1;cursor:pointer;}
+#loginModal button:focus-visible {outline:2px solid #ff565c;outline-offset:3px;}
+#loginModal #loginMsg {font-size:13px;color:#ff9b9e;margin:8px 0 0;overflow-wrap:anywhere;}
+#loginModal #loginMsg:empty {display:none;}
+#loginModal #resetBox {border-top:1px solid #38383e;margin-top:12px;padding-top:12px;}
+#loginModal #resetBox input,#loginModal #resetSend {border-radius:9px;font-size:16px;}
+@media(max-width:480px){#loginModal .matt-login-card{width:100%!important;padding:24px 20px!important;}#loginModal .matt-login-emblem{width:48px;height:48px;} }
