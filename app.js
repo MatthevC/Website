@@ -289,7 +289,7 @@ const pages = {
           </a>
           <a class="quick-card" href="#/viewer/lobby">
             <div class="num">06 / DLA WIDZA</div>
-            <h3>JAK DOŁĄCZYĆ DO LOBBY</h3>
+            <h3>JAK DOŁĄCZYĆ DO LOBBY?</h3>
             <p>Sprawdź, jak zapisać się do kolejki i dołączyć do wspólnej gry podczas transmisji.</p>
           </a>
           <a class="quick-card" href="#/downloads">
