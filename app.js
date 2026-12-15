@@ -4264,21 +4264,52 @@ function setupContactForm() {
 
 function closeMobileMenu() {
   const nav = document.getElementById("main-nav");
-  if (nav) nav.classList.remove("open");
-  document.querySelectorAll(".nav-dropdown").forEach(d => d.classList.remove("open"));
+  if (nav) {
+    nav.classList.remove("open", "matt-sublevel");
+    nav.querySelectorAll(".nav-dropdown").forEach(d => d.classList.remove("open"));
+    nav.querySelectorAll(".nav-dropdown > button").forEach(b => b.setAttribute("aria-expanded", "false"));
+  }
+  const toggle = document.getElementById("mobile-menu-btn");
+  if (toggle) { toggle.setAttribute("aria-expanded", "false"); toggle.setAttribute("aria-label", "Otwórz menu"); toggle.textContent = "☰"; }
 }
 
-document.getElementById("mobile-menu-btn").addEventListener("click", () => {
-  document.getElementById("main-nav").classList.toggle("open");
-});
-
-document.addEventListener("click", (event) => {
-  const button = event.target.closest(".nav-dropdown > button");
-  if (!button) return;
-  if (window.innerWidth <= 1120) {
-    button.parentElement.classList.toggle("open");
+(function setupMattMobileMenu(){
+  const nav = document.getElementById("main-nav");
+  const toggle = document.getElementById("mobile-menu-btn");
+  const mobile = window.matchMedia("(max-width:1120px)");
+  const head = document.createElement("div");
+  head.className = "matt-mobile-heading";
+  head.innerHTML = '<button type="button" class="matt-mobile-back" aria-label="Wróć do menu">← Wróć</button><strong>MENU</strong><button type="button" class="matt-mobile-close" aria-label="Zamknij menu">×</button>';
+  nav.prepend(head);
+  toggle.setAttribute("aria-controls", "main-nav");
+  toggle.setAttribute("aria-expanded", "false");
+  function root(){
+    nav.classList.remove("matt-sublevel");
+    nav.querySelectorAll(".nav-dropdown").forEach(d=>d.classList.remove("open"));
+    nav.querySelectorAll(".nav-dropdown > button").forEach(b=>b.setAttribute("aria-expanded","false"));
+    head.querySelector("strong").textContent="MENU";
+    nav.scrollTop=0;
   }
-});
+  toggle.addEventListener("click",()=>{
+    if(nav.classList.contains("open")){closeMobileMenu();return;}
+    root(); nav.classList.add("open"); toggle.textContent="×";
+    toggle.setAttribute("aria-expanded","true"); toggle.setAttribute("aria-label","Zamknij menu");
+  });
+  document.addEventListener("click",event=>{
+    if(!mobile.matches || !nav.classList.contains("open"))return;
+    const button=event.target.closest(".nav-dropdown > button");
+    if(button && nav.contains(button)){
+      root(); button.parentElement.classList.add("open"); nav.classList.add("matt-sublevel");
+      button.setAttribute("aria-expanded","true");
+      head.querySelector("strong").textContent=button.textContent.replace(/[⌄▼▾]/g,"").trim();
+      head.querySelector(".matt-mobile-back").focus(); return;
+    }
+    if(event.target.closest(".matt-mobile-back")){root();return;}
+    if(event.target.closest(".matt-mobile-close") || (!nav.contains(event.target)&&!toggle.contains(event.target)) || event.target.closest("#main-nav a"))closeMobileMenu();
+  });
+  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&nav.classList.contains("open")){closeMobileMenu();toggle.focus();}});
+  mobile.addEventListener("change",closeMobileMenu);
+})();
 
 window.addEventListener("matt-auth-change", (e) => {
   window.currentUserIsAdmin = e.detail?.isAdmin === true;
