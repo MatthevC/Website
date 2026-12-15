@@ -12681,3 +12681,22 @@ input,select,textarea{max-width:100%;box-sizing:border-box}
 /* MATT EVENTS: respect pagination and filter visibility. */
 #events-list .event-card[hidden],
 #events-empty[hidden] { display: none !important; }
+
+/* START — interaktywne kafelki boczne */
+.hero-side .home-side-link {
+  display: block;
+  cursor: pointer;
+  transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+}
+.hero-side .home-side-link:hover,
+.hero-side .home-side-link:focus-visible {
+  transform: translateY(-4px);
+  border-color: rgba(239,43,45,.38);
+  background-color: rgba(239,43,45,.055);
+  box-shadow: 0 18px 42px rgba(0,0,0,.28);
+}
+.hero-side .home-side-link:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-side .home-side-link { transition: none; }
+  .hero-side .home-side-link:hover, .hero-side .home-side-link:focus-visible { transform: none; }
+}

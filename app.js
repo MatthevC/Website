@@ -236,19 +236,19 @@ const pages = {
             <img src="assets/pictures/home/matts-world-hero.png" alt="Witaj w Matt's World — gry z widzami, Dead by Daylight i horror game">
           </section>
           <aside class="hero-side">
-            <div class="side-card discord-card" data-cms-decor-id="home-discord" data-cms-decor-label="Start — kafelek NASZ DISCORD" data-cms-decor-default-mode="theme">
+            <a class="side-card discord-card home-side-link" href="#/discord/join" data-cms-decor-id="home-discord" data-cms-decor-label="Start — kafelek NASZ DISCORD" data-cms-decor-default-mode="theme">
               <svg class="discord-watermark" viewBox="0 0 128 96" aria-hidden="true"><path fill="currentColor" d="M102.4 13.2A93.2 93.2 0 0 0 78.7 6l-3.4 7.1a86.2 86.2 0 0 0-22.6 0L49.3 6a93.6 93.6 0 0 0-23.8 7.3C10.4 36.1 6.2 58.5 8.3 80.6a94.8 94.8 0 0 0 29.2 14.7l7.1-9.7c-3.9-1.4-7.6-3.1-11.1-5.1l2.7-2.1c21.4 10 44.6 10 65.8 0l2.8 2.1c-3.5 2-7.2 3.7-11.1 5.1l7.1 9.7a94.8 94.8 0 0 0 29.2-14.7c2.4-25.6-4.1-47.8-17.6-67.4ZM42.8 68.1c-6.4 0-11.6-5.9-11.6-13.1s5.1-13.1 11.6-13.1 11.7 5.9 11.6 13.1c0 7.2-5.1 13.1-11.6 13.1Zm42.4 0c-6.4 0-11.6-5.9-11.6-13.1s5.1-13.1 11.6-13.1 11.7 5.9 11.6 13.1c0 7.2-5.1 13.1-11.6 13.1Z"/></svg>
               <h3>NASZ DISCORD</h3>
               <p>Dołącz do naszej społeczności, poznaj ludzi, korzystaj z kanałów i bądź na bieżąco z tym, co dzieje się w MATT'S WORLD.</p>
-              <a class="red-link" href="#/discord/join">JAK DOSTAĆ SIĘ NA DISCORD →</a>
-            </div>
-            <div class="side-card contact-home-card" data-cms-decor-id="home-contact" data-cms-decor-label="Start — kafelek WNIOSKI / KONTAKT" data-cms-decor-default-mode="theme">
+              <span class="red-link">JAK DOSTAĆ SIĘ NA DISCORD →</span>
+            </a>
+            <a class="side-card contact-home-card home-side-link" href="#/contact" data-cms-decor-id="home-contact" data-cms-decor-label="Start — kafelek WNIOSKI / KONTAKT" data-cms-decor-default-mode="theme">
               <svg class="contact-watermark" viewBox="0 0 128 96" aria-hidden="true"><path fill="currentColor" d="M12 20h104v56H12V20Zm8 8v4l44 28 44-28v-4l-44 28L20 28Zm0 16v22h88V44L64 72 20 44Z"/></svg>
               <div class="side-card-kicker">FORMULARZ SPOŁECZNOŚCI</div>
               <h3>WNIOSKI / KONTAKT</h3>
               <p>Napisz podanie o unbana, złóż skargę, wskaż z kim nie chcesz grać, zaproponuj zmiany lub współpracę albo wyślij inną wiadomość do ekipy.</p>
-              <a class="red-link" href="#/contact">PRZEJDŹ DO FORMULARZA →</a>
-            </div>
+              <span class="red-link">PRZEJDŹ DO FORMULARZA →</span>
+            </a>
           </aside>
         </div>
       </div>
@@ -282,25 +282,25 @@ const pages = {
             <h3>BINGO</h3>
             <p>Sprawdź zasady Stream Bounty, sposób dołączenia do gry i informacje o rozgrywce Bingo.</p>
           </a>
-          <a class="quick-card" href="#/discord/join">
-            <div class="num">05 / NASZ DISCORD</div>
-            <h3>JAK DOSTAĆ SIĘ NA DISCORD</h3>
-            <p>Krótka instrukcja dołączenia do MATT'S WORLD i najważniejsze informacje na start.</p>
+          <a class="quick-card" href="#/viewer/emotes7tv">
+            <div class="num">05 / DLA WIDZA</div>
+            <h3>EMOTKI 7TV</h3>
+            <p>Dowiedz się, jak włączyć i korzystać z emotek 7TV oraz BetterTTV podczas transmisji.</p>
+          </a>
+          <a class="quick-card" href="#/viewer/lobby">
+            <div class="num">06 / DLA WIDZA</div>
+            <h3>JAK DOŁĄCZYĆ DO LOBBY</h3>
+            <p>Sprawdź, jak zapisać się do kolejki i dołączyć do wspólnej gry podczas transmisji.</p>
           </a>
           <a class="quick-card" href="#/downloads">
-            <div class="num">06 / PRZYDATNE PLIKI</div>
+            <div class="num">07 / PRZYDATNE PLIKI</div>
             <h3>DO POBRANIA</h3>
             <p>Presety ReShade i materiały zebrane w jednym, przejrzystym miejscu.</p>
           </a>
           <a class="quick-card" href="#/recommended">
-            <div class="num">07 / SPOŁECZNOŚĆ</div>
+            <div class="num">08 / SPOŁECZNOŚĆ</div>
             <h3>POLECANI STREAMERZY</h3>
             <p>Sprawdź twórców, których polecam oglądać podczas mojej nieobecności.</p>
-          </a>
-          <a class="quick-card" href="#/viewer/emotes7tv">
-            <div class="num">08 / DLA WIDZA</div>
-            <h3>EMOTKI 7TV</h3>
-            <p>Dowiedz się, jak włączyć i korzystać z emotek 7TV oraz BetterTTV podczas transmisji.</p>
           </a>
         </div>
 
