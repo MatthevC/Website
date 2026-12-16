@@ -4276,7 +4276,7 @@ function closeMobileMenu() {
 (function setupMattMobileMenu(){
   const nav = document.getElementById("main-nav");
   const toggle = document.getElementById("mobile-menu-btn");
-  const mobile = window.matchMedia("(max-width:1120px)");
+  const mobile = window.matchMedia("(max-width:1249px)");
   const head = document.createElement("div");
   head.className = "matt-mobile-heading";
   head.innerHTML = '<button type="button" class="matt-mobile-back" aria-label="Wróć do menu">← Wróć</button><strong>MENU</strong><button type="button" class="matt-mobile-close" aria-label="Zamknij menu">×</button>';
