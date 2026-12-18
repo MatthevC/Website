@@ -511,36 +511,36 @@
     trashLastCheckAt = Date.now();
     purgeExpiredTrash().catch(() => { trashLastCheckAt = 0; });
   }
-  function paintInboxBadges() {
-    const label = inboxNewCount > 99 ? '99+' : String(inboxNewCount);
-    document.querySelectorAll('[data-matt-inbox-badge]').forEach(badge => {
-      badge.textContent = label;
-      badge.hidden = !isStaff() || !inboxCountReady || inboxNewCount === 0;
-    });
-    paintToolbarNotificationCount();
-  }
+  function paintInboxBadges() { paintToolbarNotificationCount(); }
   function paintToolbarNotificationCount() {
-    const btn = document.querySelector('[data-matt-suite-center]');
-    if (!btn) return;
-    btn.querySelectorAll('[data-matt-inbox-badge]').forEach(el => el.remove());
-    const badges = [...btn.querySelectorAll('.matt-suite-count')];
-    let badge = badges.shift();
-    badges.forEach(el => el.remove());
     const inbox = isStaff() && inboxCountReady && (viewerIsAdmin() || has('cms.inbox.view')) ? inboxNewCount : 0;
-    const alerts = has('cms.notifications.view') ? (alertCache || []).length : 0;
-    const total = inbox + alerts;
-    if (!badge && total) {
-      badge = document.createElement('span');
-      badge.className = 'matt-suite-count';
-      btn.appendChild(badge);
-    }
-    if (badge) {
-      badge.textContent = total > 99 ? '99+' : String(total);
-      badge.hidden = !total;
-      badge.style.display = total ? 'inline-grid' : 'none';
-      badge.setAttribute('aria-label', `Powiadomienia: ${total}`);
-    }
-    btn.title = `Centrum Moderacji: ${inbox} nowych wniosków, ${alerts} alertów`;
+    const alerts = isStaff() && has('cms.notifications.view') ? alertCache.length : 0;
+    const counts = {inbox, security: alerts, alerts};
+    const paint = (btn, count) => {
+      if (!btn) return;
+      const badges = [...btn.querySelectorAll('.matt-suite-count, [data-matt-inbox-badge], .matt-task-count')];
+      let badge = badges.shift();
+      badges.forEach(el=>el.remove());
+      if (!count) { if(badge) badge.remove(); return; }
+      if (!badge) { badge=document.createElement('span'); btn.appendChild(badge); }
+      badge.className='matt-task-count';
+      badge.removeAttribute('data-matt-inbox-badge');
+      badge.hidden=false;
+      badge.style.display='inline-flex';
+      const label=count>99?'99+':String(count);
+      if(badge.textContent!==label) badge.textContent=label;
+      badge.setAttribute('aria-label',`Do obsłużenia: ${count}`);
+    };
+    const btn=document.querySelector('[data-matt-suite-center]');
+    paint(btn,inbox+alerts);
+    if(btn) btn.title=`Centrum Moderacji: ${inbox} wniosków do obsłużenia, ${alerts} alertów`;
+    document.querySelectorAll('[data-center-tab], [data-center-subtab]').forEach(btn=>paint(btn,counts[btn.dataset.centerTab || btn.dataset.centerSubtab]||0));
+  }
+  function installTaskBadgeStyle() {
+    if(document.getElementById('matt-task-count-style'))return;
+    const style=document.createElement('style');style.id='matt-task-count-style';
+    style.textContent=`[data-matt-suite-center]{display:flex!important;align-items:center;gap:8px;text-align:left} .matt-task-count{display:inline-flex!important;align-items:center;justify-content:center;box-sizing:border-box;min-width:26px;height:26px;padding:0 6px;border-radius:999px;background:#ed2339;color:#fff;font:800 14px/1 system-ui,sans-serif;flex:none;vertical-align:middle;margin-left:7px;box-shadow:0 0 0 1px #ff6573,0 0 9px #ed233955} [data-matt-suite-center] .matt-task-count{margin-left:auto} .matt-task-count[hidden]{display:none!important}`;
+    document.head.appendChild(style);
   }
 
   async function refreshInboxBadge(force = false) {
@@ -555,7 +555,7 @@
     inboxCheckPending = true;
     try {
       const {data} = await mattContactAdmin({action:'list'});
-      inboxNewCount = (data||[]).filter(x=>x.status==='new').length;
+      inboxNewCount = (data||[]).filter(x=>['new','progress'].includes(x.status)&&!x.deleted_at).length;
       inboxCountReady = true;
       inboxLastCheckAt = Date.now();
       paintInboxBadges();
@@ -597,6 +597,7 @@
       $$('[data-center-subtab]',sub).forEach(btn=>btn.onclick=()=>openCenter(btn.dataset.centerSubtab));
       body.appendChild(sub);
     }
+    paintToolbarNotificationCount();
     const content=document.createElement('div');content.className='matt-center-content';content.innerHTML='<div class="matt-center-loading">Ładowanie…</div>';body.appendChild(content);
     try {
       if(tab==='inbox') await renderInbox(content);
@@ -633,7 +634,7 @@
     if(!isStaff()) {body.textContent='Brak dostępu.';return;}
     const {data}=await mattContactAdmin({action:'list'});
     const rows=data||[];
-    inboxNewCount=rows.filter(x=>x.status==='new'&&!x.deleted_at).length;inboxCountReady=true;paintInboxBadges();
+    inboxNewCount=rows.filter(x=>['new','progress'].includes(x.status)&&!x.deleted_at).length;inboxCountReady=true;paintInboxBadges();
     const statuses=[['all','Wszystkie'],['new','Nowe'],['progress','W trakcie'],['done','Ukończone'],['rejected','Odrzucone']];
     const labels=Object.fromEntries(statuses);
     const categoryOf=(topic)=>{
@@ -655,7 +656,7 @@
         <label><span>Status</span><select data-inbox-filter>${statuses.map(([k,n])=>option(k,n)).join('')}</select></label>
         <label class="matt-inbox-compact-search"><span>Wyszukaj</span><input type="search" data-inbox-search placeholder="Nick, temat, numer, treść..."></label>
       </div>
-      <div class="matt-inbox-compact-summary"><span data-inbox-count></span><span class="matt-inbox-compact-new">${rows.filter(x=>x.status==='new'&&!x.deleted_at).length} nowych</span><span class="matt-inbox-compact-hint">Kliknij wiersz, aby wyświetlić szczegóły</span></div>
+      <div class="matt-inbox-compact-summary"><span data-inbox-count></span><span class="matt-inbox-compact-new">${rows.filter(x=>['new','progress'].includes(x.status)&&!x.deleted_at).length} do obsłużenia</span><span class="matt-inbox-compact-hint">Kliknij wiersz, aby wyświetlić szczegóły</span></div>
       <div class="matt-inbox-compact-list" data-inbox-list></div>
     </section>`;
     if(!document.getElementById('matt-inbox-mail-style')){
@@ -736,7 +737,7 @@
           const index=rows.findIndex(x=>String(x.id)===id);
           if(index!==-1)rows.splice(index,1);
           expandedId=null;draw();
-          inboxNewCount=rows.filter(x=>x.status==='new').length;paintInboxBadges();
+          inboxNewCount=rows.filter(x=>['new','progress'].includes(x.status)&&!x.deleted_at).length;paintInboxBadges();
           toast('Zgłoszenie zostało trwale usunięte.');
         }catch(error){toast('Nie udało się usunąć: '+error.message,'error');btn.disabled=false;}
       });
@@ -1238,11 +1239,13 @@
     const role=panel.querySelector('select[name="account-role-choice"]')?.value||'';
   }
 
-  async function updateToolbarAlertBadge() {
+  let alertRefreshAt=0, alertRefreshPending=false;
+  async function updateToolbarAlertBadge(force=false) {
     if (!document.querySelector('[data-matt-suite-center]')) return;
     paintToolbarNotificationCount();
-    if (!has('cms.notifications.view')) return;
-    try { await buildAlerts(); } catch (_) { }
+    if (!has('cms.notifications.view') || alertRefreshPending || (!force && Date.now()-alertRefreshAt<30000)) return;
+    alertRefreshPending=true;alertRefreshAt=Date.now();
+    try { await buildAlerts(); } catch (_) { } finally { alertRefreshPending=false; }
     paintToolbarNotificationCount();
   }
 
@@ -1340,6 +1343,8 @@
   }
 
   function install() {
+    installTaskBadgeStyle();
+    window.setInterval(()=>{if(!document.hidden)updateToolbarAlertBadge(true);},30000);
     purgeTrashOccasionally();
     document.addEventListener('click',trackEventOpenClicks,true);
     document.addEventListener('click',interceptDeletes,true);
