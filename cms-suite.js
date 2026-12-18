@@ -517,21 +517,32 @@
       badge.textContent = label;
       badge.hidden = !isStaff() || !inboxCountReady || inboxNewCount === 0;
     });
-    const toolbar = document.querySelector('[data-matt-suite-center]');
-    if (toolbar) {
-      let badge = toolbar.querySelector('[data-matt-inbox-badge]');
-      if (!badge) {
-        badge = document.createElement('span');
-        badge.className = 'matt-inbox-notification';
-        badge.dataset.mattInboxBadge = '1';
-        badge.setAttribute('aria-label', 'Nowe wnioski');
-        toolbar.appendChild(badge);
-      }
-      badge.textContent = label;
-      badge.hidden = !isStaff() || !inboxCountReady || inboxNewCount === 0;
-      toolbar.title = inboxNewCount ? `${inboxNewCount} nowych wniosków — otwórz Centrum` : 'Otwórz Centrum';
-    }
+    paintToolbarNotificationCount();
   }
+  function paintToolbarNotificationCount() {
+    const btn = document.querySelector('[data-matt-suite-center]');
+    if (!btn) return;
+    btn.querySelectorAll('[data-matt-inbox-badge]').forEach(el => el.remove());
+    const badges = [...btn.querySelectorAll('.matt-suite-count')];
+    let badge = badges.shift();
+    badges.forEach(el => el.remove());
+    const inbox = isStaff() && inboxCountReady && (viewerIsAdmin() || has('cms.inbox.view')) ? inboxNewCount : 0;
+    const alerts = has('cms.notifications.view') ? (alertCache || []).length : 0;
+    const total = inbox + alerts;
+    if (!badge && total) {
+      badge = document.createElement('span');
+      badge.className = 'matt-suite-count';
+      btn.appendChild(badge);
+    }
+    if (badge) {
+      badge.textContent = total > 99 ? '99+' : String(total);
+      badge.hidden = !total;
+      badge.style.display = total ? 'inline-grid' : 'none';
+      badge.setAttribute('aria-label', `Powiadomienia: ${total}`);
+    }
+    btn.title = `Centrum Moderacji: ${inbox} nowych wniosków, ${alerts} alertów`;
+  }
+
   async function refreshInboxBadge(force = false) {
     if (document.hidden || inboxCheckPending) return;
     if (!force && Date.now() - inboxLastCheckAt < INBOX_POLL_MS) return;
@@ -1228,10 +1239,11 @@
   }
 
   async function updateToolbarAlertBadge() {
-    const btn=document.querySelector('[data-matt-suite-center]');if(!btn)return;
-    let badge=btn.querySelector('.matt-suite-count');
-    if(!has('cms.notifications.view')) { if(badge) badge.hidden=true; return; }
-    try{const alerts=await buildAlerts();if(!badge){badge=document.createElement('span');badge.className='matt-suite-count';btn.appendChild(badge);}badge.textContent=String(alerts.length);badge.hidden=!alerts.length;}catch(_){ }
+    if (!document.querySelector('[data-matt-suite-center]')) return;
+    paintToolbarNotificationCount();
+    if (!has('cms.notifications.view')) return;
+    try { await buildAlerts(); } catch (_) { }
+    paintToolbarNotificationCount();
   }
 
   function injectToolbar() {
