@@ -539,7 +539,7 @@
   function installTaskBadgeStyle() {
     if(document.getElementById('matt-task-count-style'))return;
     const style=document.createElement('style');style.id='matt-task-count-style';
-    style.textContent=`[data-matt-suite-center]{display:flex!important;align-items:center;gap:8px;text-align:left} .matt-task-count{display:inline-flex!important;align-items:center;justify-content:center;box-sizing:border-box;min-width:26px;height:26px;padding:0 6px;border-radius:999px;background:#ed2339;color:#fff;font:800 14px/1 system-ui,sans-serif;flex:none;vertical-align:middle;margin-left:7px;box-shadow:0 0 0 1px #ff6573,0 0 9px #ed233955} [data-matt-suite-center] .matt-task-count{margin-left:auto} .matt-task-count[hidden]{display:none!important}`;
+    style.textContent=`[data-matt-suite-center]{display:flex!important;align-items:center;gap:8px;text-align:left} .matt-task-count{display:inline-flex!important;align-items:center;justify-content:center;box-sizing:border-box;min-width:21px;height:21px;padding:0 4px;border-radius:999px;background:#ed2339;color:#fff;font:800 12px/1 system-ui,sans-serif;flex:none;vertical-align:middle;margin-left:7px;box-shadow:0 0 0 1px #ff6573,0 0 5px #ed233955} [data-matt-suite-center] .matt-task-count{margin-left:auto} .matt-task-count[hidden]{display:none!important}`;
     document.head.appendChild(style);
   }
 
