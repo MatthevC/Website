@@ -46,10 +46,14 @@ const style=document.createElement('style');style.textContent=`#bonusDialog{widt
 #bonusDialog .bcriterion{min-width:0}
 #bonusDialog .bcriterion-title{font-size:15px;line-height:1.45;font-weight:700;color:#f4f4f6;overflow-wrap:anywhere}
 #bonusDialog .bcriterion-limit{display:inline-block;font-size:12px;color:#c5c6cf;margin-top:3px}
-#bonusDialog .bexamples{border-left:2px solid #474a56;padding:7px 0 7px 11px;margin-top:10px;color:#c3c4ce;font-size:13px;line-height:1.55}
-#bonusDialog .bexamples-label{display:block;color:#a6a8b7;font-weight:700;font-size:11px;letter-spacing:.035em;text-transform:uppercase;margin-bottom:4px}
-#bonusDialog .bexamples ul{margin:0;padding-left:17px}
-#bonusDialog .bexamples li+li{margin-top:4px}
+#bonusDialog button.binfo{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;width:22px;height:22px;padding:0;margin-left:7px;border-radius:50%;border:1px solid #757b8c;background:#242630;color:#d9dce6;font:700 13px/1 system-ui,sans-serif;cursor:help;box-sizing:border-box}
+#bonusDialog button.binfo:hover,#bonusDialog button.binfo[aria-expanded="true"]{border-color:#ff5964;color:#fff;background:#4b222b}
+#bonusDialog .binfo-tooltip{position:fixed;z-index:20;box-sizing:border-box;width:380px;max-width:calc(100vw - 24px);overflow:auto;overscroll-behavior:contain;border:1px solid #545866;border-top:2px solid #ff5964;border-radius:10px;padding:14px 16px;background:#24262e;color:#f0f0f5;font-size:13px;font-weight:400;line-height:1.55;box-shadow:0 10px 32px #000b;text-align:left;overflow-wrap:anywhere}
+#bonusDialog .binfo-tooltip[hidden]{display:none}
+#bonusDialog .bexamples-label{display:block;color:#ff9ba2;font-weight:750;font-size:11px;letter-spacing:.045em;text-transform:uppercase;margin-bottom:8px}
+#bonusDialog .binfo-tooltip ul{margin:0;padding-left:17px}
+#bonusDialog .binfo-tooltip li+li{margin-top:7px}
+@media(pointer:coarse){#bonusDialog button.binfo{width:28px;height:28px;font-size:15px;cursor:pointer}}
 #bonusDialog .bscore-control{justify-self:end;text-align:right;min-width:0;width:100%;display:grid;gap:4px;justify-items:end}
 #bonusDialog .bscore-control strong{font-size:17px;color:#f4f4f6;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
 #bonusDialog .bscore-control input,#bonusDialog .bscore-control select{box-sizing:border-box;width:100%;max-width:118px;min-width:0;text-align:center}
@@ -77,8 +81,90 @@ const style=document.createElement('style');style.textContent=`#bonusDialog{widt
 }
 `;document.head.append(style);
 const opts=(a,v)=>a.map(([k,t])=>`<option value="${esc(k)}" ${String(k)===String(v)?'selected':''}>${esc(t)}</option>`).join('');const $=id=>dialog.querySelector('#'+id);const warning='<div class="bwarn"><strong>Nadal na Ciebie liczymy! ❤️</strong><p>Twój wynik w ostatnim okresie premiowym wyniósł poniżej 25%. Wiemy, że każdy ma swoje obowiązki i czasem potrzebuje odpoczynku. Jesteś ważną częścią MATT’s World i nie chcemy Cię tracić. Mamy nadzieję, że w kolejnym okresie uda Ci się bardziej zaangażować. Wierzymy w Ciebie!</p></div>';
-async function open(){api=await window.mattBonusDB();uid=api.auth.currentUser?.uid;admin=uid==='6UYgp0Lj7NMDRbIK3UBr40oNRLq2';if(!admin&&['admin','delivery','config'].includes(tab))tab='mine';if(!uid||!['admin','moderator'].includes(window.currentUserRole))return;document.getElementById('userMenu')?.classList.remove('show');if(!dialog){dialog=document.createElement('dialog');dialog.id='bonusDialog';document.body.append(dialog);}if(!dialog.open)dialog.showModal();await render();}btn.onclick=()=>open().catch(e=>alert(e.message));
-async function render(){const version=++renderVersion;dialog.innerHTML='<div class="brow"><h2 style="flex:1">🎁 PREMIA MODERACJI</h2><button id="bclose">✕</button></div><div id="bnav" class="brow"></div><div id="bfilters"></div><div id="bbody">Ładowanie…</div>'; $('bclose').onclick=()=>dialog.close();const tabs=[['general','Punktacja ogólna'],['mine','Moja punktacja'],['claim','Odbiór nagrody'],['rank','Ranking moderacji'],...(admin?[['admin','Ocenianie'],['delivery','Realizacja nagród'],['config','Rodzaje nagród']]:[])];$('bnav').innerHTML=tabs.map(([k,t])=>`<button data-tab="${k}" class="${tab===k?'active':''}"><span aria-hidden="true">${({general:'📋',mine:'📊',claim:'🎁',rank:'🏆',admin:'✍️',delivery:'📦',config:'⚙️'})[k]}</span>${t}</button>`).join('');$('bnav').querySelectorAll('button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});try{
+// Only one tooltip is displayed, outside the scrolling criterion cards.
+let infoAnchor=null,infoTip=null,infoPinned=false,infoTimer=0;
+function closeInfo(){
+  clearTimeout(infoTimer);infoTimer=0;
+  if(infoAnchor){infoAnchor.setAttribute('aria-expanded','false');infoAnchor.removeAttribute('aria-describedby');}
+  infoTip?.remove();infoAnchor=null;infoTip=null;infoPinned=false;
+}
+function positionInfo(){
+  if(!infoAnchor?.isConnected||!infoTip){closeInfo();return;}
+  const anchor=infoAnchor.getBoundingClientRect(),box=dialog.getBoundingClientRect();
+  const left=Math.max(8,box.left+8),right=Math.min(window.innerWidth-8,box.right-8);
+  const top=Math.max(8,box.top+8),bottom=Math.min(window.innerHeight-8,box.bottom-8);
+  if(anchor.bottom<top||anchor.top>bottom){closeInfo();return;}
+  const width=Math.min(380,Math.max(1,right-left));
+  infoTip.style.width=width+'px';
+  infoTip.style.maxHeight=Math.max(1,bottom-top)+'px';
+  const height=infoTip.getBoundingClientRect().height,below=bottom-anchor.bottom-8,above=anchor.top-top-8;
+  const placeBelow=height<=below||below>=above;
+  const space=Math.max(1,placeBelow?below:above);
+  // A tiny viewport might leave too little room next to the icon.
+  const overlay=space<90;
+  infoTip.style.maxHeight=(overlay?Math.max(1,bottom-top):space)+'px';
+  const actualHeight=infoTip.getBoundingClientRect().height;
+  infoTip.style.left=Math.max(left,Math.min(anchor.left,right-width))+'px';
+  infoTip.style.top=(overlay?top:placeBelow?anchor.bottom+8:Math.max(top,anchor.top-8-actualHeight))+'px';
+}
+function showInfo(anchor){
+  clearTimeout(infoTimer);infoTimer=0;
+  if(infoAnchor===anchor){positionInfo();return;}
+  const template=anchor.nextElementSibling;
+  if(!(template instanceof HTMLTemplateElement))return;
+  closeInfo();
+  infoAnchor=anchor;
+  infoTip=document.createElement('div');infoTip.id='bonusExampleTooltip';
+  infoTip.className='binfo-tooltip';infoTip.setAttribute('role','tooltip');
+  infoTip.append(template.content.cloneNode(true));
+  dialog.append(infoTip);
+  anchor.setAttribute('aria-expanded','true');anchor.setAttribute('aria-describedby',infoTip.id);
+  positionInfo();
+}
+function queueCloseInfo(){
+  clearTimeout(infoTimer);
+  if(!infoPinned)infoTimer=setTimeout(()=>{if(!infoPinned)closeInfo();},180);
+}
+function bindInfo(){
+  // Delegation keeps tooltips working when the role or tab is rendered again.
+  dialog.addEventListener('pointerover',e=>{
+    if(e.pointerType==='touch')return;
+    if(infoTip?.contains(e.target)){clearTimeout(infoTimer);return;}
+    const anchor=e.target.closest?.('button.binfo');
+    if(anchor)showInfo(anchor);
+  });
+  dialog.addEventListener('pointerout',e=>{
+    if(e.pointerType==='touch'||!infoAnchor)return;
+    const from=infoAnchor.contains(e.target)||infoTip?.contains(e.target);
+    const to=infoAnchor.contains(e.relatedTarget)||infoTip?.contains(e.relatedTarget);
+    if(from&&!to&&!infoAnchor.matches(':focus-visible'))queueCloseInfo();
+  });
+  dialog.addEventListener('focusin',e=>{
+    const anchor=e.target.closest?.('button.binfo');
+    if(anchor&&anchor.matches(':focus-visible'))showInfo(anchor);
+    else if(infoAnchor&&!infoAnchor.contains(e.target)&&!infoTip?.contains(e.target))closeInfo();
+  });
+  dialog.addEventListener('focusout',e=>{
+    if(infoAnchor?.contains(e.target)&&!infoAnchor.contains(e.relatedTarget)&&!infoPinned)queueCloseInfo();
+  });
+  dialog.addEventListener('click',e=>{
+    const anchor=e.target.closest?.('button.binfo');
+    if(anchor){
+      if(infoAnchor===anchor&&infoPinned){closeInfo();return;}
+      showInfo(anchor);if(infoAnchor===anchor)infoPinned=true;
+    }else if(!infoTip?.contains(e.target))closeInfo();
+  });
+  dialog.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&infoAnchor){e.preventDefault();e.stopPropagation();closeInfo();}
+  });
+  dialog.addEventListener('cancel',e=>{if(infoAnchor){e.preventDefault();closeInfo();}});
+  dialog.addEventListener('scroll',e=>{if(!infoTip?.contains(e.target))closeInfo();},true);
+  dialog.addEventListener('toggle',e=>{if(!e.target.open&&e.target.contains(infoAnchor))closeInfo();},true);
+  dialog.addEventListener('close',closeInfo);
+  window.addEventListener('resize',()=>{if(infoAnchor)positionInfo();});
+}
+async function open(){api=await window.mattBonusDB();uid=api.auth.currentUser?.uid;admin=uid==='6UYgp0Lj7NMDRbIK3UBr40oNRLq2';if(!admin&&['admin','delivery','config'].includes(tab))tab='mine';if(!uid||!['admin','moderator'].includes(window.currentUserRole))return;document.getElementById('userMenu')?.classList.remove('show');if(!dialog){dialog=document.createElement('dialog');dialog.id='bonusDialog';document.body.append(dialog);bindInfo();}if(!dialog.open)dialog.showModal();await render();}btn.onclick=()=>open().catch(e=>alert(e.message));
+async function render(){closeInfo();const version=++renderVersion;dialog.innerHTML='<div class="brow"><h2 style="flex:1">🎁 PREMIA MODERACJI</h2><button id="bclose">✕</button></div><div id="bnav" class="brow"></div><div id="bfilters"></div><div id="bbody">Ładowanie…</div>'; $('bclose').onclick=()=>dialog.close();const tabs=[['general','Punktacja ogólna'],['mine','Moja punktacja'],['claim','Odbiór nagrody'],['rank','Ranking moderacji'],...(admin?[['admin','Ocenianie'],['delivery','Realizacja nagród'],['config','Rodzaje nagród']]:[])];$('bnav').innerHTML=tabs.map(([k,t])=>`<button data-tab="${k}" class="${tab===k?'active':''}"><span aria-hidden="true">${({general:'📋',mine:'📊',claim:'🎁',rank:'🏆',admin:'✍️',delivery:'📦',config:'⚙️'})[k]}</span>${t}</button>`).join('');$('bnav').querySelectorAll('button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});try{
 if(!['general','config'].includes(tab)){
 const rows=await list('bonus_rank');if(version!==renderVersion)return;
 rankRows=rows.filter(r=>validPeriod(r.period));rankPeriods=[...new Set(rankRows.map(r=>r.period))].sort().reverse();personalPeriods=[...new Set(rankRows.filter(r=>r.uid===uid).map(r=>r.period))].sort().reverse();
@@ -97,7 +183,7 @@ function taskRows(r,s=[],edit=false,{sharedLocked=false,legacy=false}={}){
     const n=entries.reduce((a,x)=>a+(Number.isFinite(s[x.i])?s[x.i]:0),0);
     return `<details data-category="${esc(cat)}" ${edit||cat==='Discord'?'open':''}><summary><div class="bheading">${icons[cat]||'📌'} ${esc(cat)} <small class="bcatcount">${edit||s.length?fmt(n)+' / ':''}${max} pkt</small></div>${edit||s.length?meter(n,max):''}</summary>${entries.map(({t,i})=>{
       const limit=t[2][r], value=s[i], old=legacy&&Object.hasOwn(legacyTitles,i);
-      const title=old?legacyTitles[i]:t[1], examples=old?'':`<div class="bexamples"><span class="bexamples-label">Przykłady ocenianych działań</span><ul>${t[3].map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
+      const title=old?legacyTitles[i]:t[1], examples=old||!t[3]?.length?'':`<button type="button" class="binfo" aria-label="Przykłady ocenianych działań: ${esc(title)}" aria-expanded="false">i</button><template><span class="bexamples-label">Przykłady ocenianych działań</span><ul>${t[3].map(x=>`<li>${esc(x)}</li>`).join('')}</ul></template>`;
       const isConflict=i===conflictIndex&&!old,isShared=i===sharedIndex&&!old;
       let control;
       if(edit&&isConflict){
@@ -111,7 +197,7 @@ function taskRows(r,s=[],edit=false,{sharedLocked=false,legacy=false}={}){
         control=`<strong>${value===undefined?'':fmt(value)+' / '}${limit} pkt</strong>`;
       }
       const guide=isConflict?`<div class="bguide"><div class="bguide-label">Zasady przyznawania punktów</div>${conflictScale(limit).map(([v,p,desc])=>`<div class="bguide-row"><b>${fmt(v)} pkt · ${p}</b><span>${esc(desc)}</span></div>`).join('')}<div class="bguide-note">Liczą się sytuacje, w których moderator miał realną możliwość reakcji. Przy różnych reakcjach obowiązuje najniższy właściwy próg, bez sumowania kar. Jeżeli nie zareagowano na żadną kłótnię (nawet jeśli była tylko jedna), przyznaje się 0 pkt.</div></div>`:isShared?`<div class="bguide"><div class="bguide-label">Przykładowa skala wspólnego bonusu</div>${communityScale.map(([v,desc])=>`<div class="bguide-row"><b>${v} pkt</b><span>${esc(desc)}</span></div>`).join('')}<div class="bguide-note">Można przyznać również wartości pośrednie. Bonus wchodzi w limit 100 pkt i jest identyczny dla wszystkich moderatorów w danym okresie.</div></div>`:'';
-      return `<div class="bitem ${isConflict||isShared?'bitem-special':''}"><div class="bcriterion"><div class="bcriterion-title">${esc(title)}</div><span class="bcriterion-limit">0–${limit} pkt</span>${examples}</div><div class="bscore-control">${edit?'<small>'+ (isShared?'Wspólny bonus':'Przyznane pkt')+'</small>':''}${control}</div>${guide?'<div style="grid-column:1/-1">'+guide+'</div>':''}</div>`;
+      return `<div class="bitem ${isConflict||isShared?'bitem-special':''}"><div class="bcriterion"><div class="bcriterion-title">${esc(title)}${examples}</div><span class="bcriterion-limit">0–${limit} pkt</span></div><div class="bscore-control">${edit?'<small>'+ (isShared?'Wspólny bonus':'Przyznane pkt')+'</small>':''}${control}</div>${guide?'<div style="grid-column:1/-1">'+guide+'</div>':''}</div>`;
     }).join('')}</details>`;
   }).join('');
 }
@@ -189,6 +275,7 @@ if(tab==='admin'){
       return Number.isFinite(v)?Math.max(0,Math.min(v,tasks[i][2][role])):undefined;
     });
     const opened=new Set([...body.querySelectorAll('details[open]')].map(d=>d.dataset.category));
+    closeInfo();
     $('btasks').innerHTML=taskRows(role,next,true,{sharedLocked});
     body.querySelectorAll('details[data-category]').forEach(d=>d.open=opened.has(d.dataset.category));
     bindScores();sum();
