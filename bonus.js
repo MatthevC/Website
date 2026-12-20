@@ -18,6 +18,29 @@ const communityScale=[
   [0,'Brak aktywności społeczności pod nieobecność Matta.']
 ];
 const validScore=(i,r,n)=>Number.isFinite(n)&&n>=0&&n<=tasks[i][2][r]&&(i===conflictIndex?conflictScale(tasks[i][2][r]).some(([v])=>v===n):Number.isInteger(n));
+// Allow typing either a Polish decimal comma or a decimal point.
+function readScoreField(el){
+  const raw=el.value.trim();
+  if(raw==='')return el.dataset.zeroEdit==='1'?0:undefined;
+  if(!/^\d+(?:[.,]\d+)?$/.test(raw))return NaN;
+  return Number(raw.replace(',','.'));
+}
+function bindScoreField(el,onChange,getRole){
+  el.addEventListener('focus',()=>{
+    if(el.value.trim()==='0'){el.dataset.zeroEdit='1';el.value='';}
+    else el.select();
+  });
+  el.addEventListener('input',()=>{
+    if(el.value.trim()!=='')delete el.dataset.zeroEdit;
+    onChange();
+  });
+  el.addEventListener('blur',()=>{
+    const n=readScoreField(el);
+    if(validScore(Number(el.dataset.score),getRole(),n))el.value=fmt(n);
+    delete el.dataset.zeroEdit;
+    onChange();
+  });
+}
 const legacyTitles={0:'Dostępność i aktywne wsparcie społeczności na Discordzie',1:'Pomoc użytkownikom na Discordzie',5:'Ugaszanie kłótni i drażliwych tematów na Discordzie',27:'Bonus za aktywność na Discordzie'};
 const amount=n=>n>=90?200:n>=75?100:n>=50?50:0;const now=new Date(), plParts=()=>Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Warsaw",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value])), current=plParts().year+'-'+(Math.floor((Number(plParts().month)-1)/2)+1);let period=current,tab='mine',uid,admin,api,dialog,accounts=[],selected='',role=0,scope='period',year=now.getFullYear();
 const label=p=>months[Number(p.split('-')[1])-1]+' '+p.split('-')[0];
@@ -57,6 +80,10 @@ const style=document.createElement('style');style.textContent=`#bonusDialog{widt
 #bonusDialog .bscore-control{justify-self:end;text-align:right;min-width:0;width:100%;display:grid;gap:4px;justify-items:end}
 #bonusDialog .bscore-control strong{font-size:17px;color:#f4f4f6;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
 #bonusDialog .bscore-control input,#bonusDialog .bscore-control select{box-sizing:border-box;width:100%;max-width:118px;min-width:0;text-align:center}
+#bonusDialog .bscore-control input[aria-invalid="true"]{border-color:#ff5964;background:#382129}
+#bonusDialog .bscore-control input:disabled{opacity:.7;cursor:not-allowed}
+#bonusDialog .bscore-hint{max-width:170px;font-size:11px;text-align:right;line-height:1.4;color:#c5c6cf}
+
 #bonusDialog .bguide{display:grid;gap:5px;margin-top:12px;padding:11px;background:#111216;border:1px solid #34353d;border-radius:8px;font-size:13px;color:#c5c6cf}
 #bonusDialog .bguide-label{font-size:12px;color:#e3e3ea;font-weight:700;margin-bottom:3px}
 #bonusDialog .bguide-row{display:grid;grid-template-columns:86px minmax(0,1fr);align-items:start;column-gap:9px}
@@ -186,13 +213,10 @@ function taskRows(r,s=[],edit=false,{sharedLocked=false,legacy=false}={}){
       const title=old?legacyTitles[i]:t[1], examples=old||!t[3]?.length?'':`<button type="button" class="binfo" aria-label="Przykłady ocenianych działań: ${esc(title)}" aria-expanded="false">i</button><template><span class="bexamples-label">Przykłady ocenianych działań</span><ul>${t[3].map(x=>`<li>${esc(x)}</li>`).join('')}</ul></template>`;
       const isConflict=i===conflictIndex&&!old,isShared=i===sharedIndex&&!old;
       let control;
-      if(edit&&isConflict){
-        const choices=conflictScale(limit), chosen=value===undefined?'':value;
-        control=`<select id="score${i}" data-score="${i}" aria-label="${esc(title)}"><option value="" ${!validScore(i,r,chosen)?'selected':''} disabled>Wybierz</option>${opts(choices.map(([v,p])=>[v,fmt(v)+' pkt · '+p]),validScore(i,r,chosen)?chosen:'')}</select>`;
-      }else if(edit&&isShared){
-        control=`<select id="score${i}" data-score="${i}" aria-label="${esc(title)}" ${sharedLocked?'disabled':''}>${opts(Array.from({length:11},(_,v)=>[v,v+' pkt']),value??0)}</select>`;
-      }else if(edit){
-        control=`<input aria-label="${esc(title)}" type="number" id="score${i}" data-score="${i}" min="0" max="${limit}" step="1" value="${value??0}">`;
+      if(edit){
+        const chosen=isConflict?(validScore(i,r,value)?fmt(value):''):fmt(value??0);
+        const permitted=isConflict?conflictScale(limit).map(([v])=>v).sort((a,b)=>a-b).map(fmt).join(' · '):'';
+        control=`<input type="text" inputmode="${isConflict?'decimal':'numeric'}" autocomplete="off" spellcheck="false" aria-label="${esc(title)}" ${isConflict?'aria-describedby="bscoreHint'+i+'"':''} id="score${i}" data-score="${i}" value="${esc(chosen)}" ${isShared&&sharedLocked?'disabled':''}>${isConflict?`<small class="bscore-hint" id="bscoreHint${i}">Dozwolone: ${esc(permitted)}</small>`:''}`;
       }else{
         control=`<strong>${value===undefined?'':fmt(value)+' / '}${limit} pkt</strong>`;
       }
@@ -245,16 +269,17 @@ if(tab==='admin'){
   body.innerHTML=`<div class="brow brole-row"><label>Moderator<select id="who">${opts(accounts.map(a=>[a.id,a.username||a.id]),target)}</select></label><label>Rola punktacji<select id="br">${opts(roles.map((r,i)=>[i,r]),role)}</select></label></div>
     ${s?.published&&s.total<25?'<div class="bwarn">Moderator nie osiągnął minimalnego progu aktywności (25%). Rozważ rozmowę lub weryfikację uprawnień.</div>':''}
     ${expired(period,5)?'<div class="bwarn">Termin wystawienia ocen minął. Zapis po terminie wymaga potwierdzenia administratora.</div>':''}
-    ${oldDraft?'<div class="bwarn">Wczytano ocenę zapisaną według poprzedniej punktacji. Sprawdź dwa nowe kryteria Discorda, wybierz właściwy wariant reakcji na konflikty i zweryfikuj wspólny bonus przed zapisaniem.</div>':''}
+    ${oldDraft?'<div class="bwarn">Wczytano ocenę zapisaną według poprzedniej punktacji. Sprawdź dwa nowe kryteria Discorda, wpisz właściwą punktację za reakcję na konflikty i zweryfikuj wspólny bonus przed zapisaniem.</div>':''}
     <div class="bshared-note"><strong>Wspólny bonus na okres: ${esc(label(evaluationPeriod))}</strong><br>${sharedLocked?'Bonus został zablokowany przy pierwszej publikacji, aby wszystkie oceny w okresie miały identyczną wartość.':'Ustaw bonus w pierwszej sekcji. Zapis oceny zapisze go dla wszystkich moderatorów w tym okresie. Pierwsza publikacja zablokuje wartość wspólnego bonusu.'}</div>
     <p class="btip">0 pkt oznacza brak realizacji zadania. Maksymalna ocena oznacza regularne i rzetelne wykonywanie zadania. Punkty pośrednie odpowiadają stopniowi realizacji. Konflikty i bonus mają osobne zasady.</p>
     <div class="badminsum"><h3 id="sum"></h3><div id="blivescore"></div></div><div id="btasks">${taskRows(role,initial,true,{sharedLocked})}</div>
     <div class="brow"><button id="draft">Zapisz roboczo / otwórz ponownie</button><button id="publish" class="primary" ${period>=current?'disabled title="Publikacja po zakończeniu okresu"':''}>Zatwierdź i opublikuj</button></div>`;
   $('who').onchange=e=>{selected=e.target.value;render();};
-  const readValues=()=>tasks.map((_,i)=>{const v=$('score'+i).value;return v===''?undefined:Number(v);});
+  const readValues=()=>tasks.map((_,i)=>readScoreField($('score'+i)));
   const scores=()=>readValues().map((n,i)=>{if(!validScore(i,role,n))throw Error('Uzupełnij prawidłową punktację: '+tasks[i][1]);return n;});
   function sum(){
     const values=readValues(), invalid=values.findIndex((v,i)=>!validScore(i,role,v));
+    values.forEach((v,i)=>$('score'+i).setAttribute('aria-invalid',String(!validScore(i,role,v))));
     const total=values.reduce((a,v,i)=>a+(validScore(i,role,v)?v:0),0);
     $('sum').textContent=fmt(total)+'/100 pkt · '+amount(total)+' zł'+(invalid>=0?' · ocena niepełna':'');
     $('blivescore').innerHTML=meter(total)+(invalid>=0?`<small>Uzupełnij: ${esc(tasks[invalid][1])}</small>`:'');
@@ -265,7 +290,7 @@ if(tab==='admin'){
       d.querySelector('.bmeter').outerHTML=meter(n,max);
     });
   }
-  function bindScores(){body.querySelectorAll('[data-score]').forEach(el=>{el.oninput=sum;el.onchange=sum;});}
+  function bindScores(){body.querySelectorAll('[data-score]').forEach(el=>bindScoreField(el,sum,()=>role));}
   $('br').onchange=e=>{
     const oldRole=role,values=readValues();
     role=+e.target.value;
