@@ -315,14 +315,11 @@ document.addEventListener("click",async e=>{
   if(!confirm(`Czy na pewno usunąć event „${title}”? Operację można później cofnąć z backupu.`)) return;
   del.disabled=true;
   try{
-    await mattEventSafetyBackup(`AUTO: przed usunięciem eventu — ${title}`);
-  }catch(error){
-    alert('Usuwanie anulowane, ponieważ nie udało się utworzyć backupu: '+error.message);
-    del.disabled=false;
-    return;
-  }
-  const {error}=await firebaseClient.from("events").delete().eq("id",del.dataset.id);
-  if(error){ alert("Nie udało się usunąć eventu: "+error.message); del.disabled=false; return; }
+    if(!window.MattSuite?.trashEvent)throw new Error('Użyj MATT STUDIO, aby przenieść event do kosza.');
+    const {data:row,error}=await firebaseClient.from("events").select("*").eq("id",del.dataset.id).maybeSingle();
+    if(error||!row)throw new Error(error?.message||'Nie znaleziono eventu.');
+    await window.MattSuite.trashEvent(row);
+  }catch(error){alert('Nie udało się przenieść eventu do kosza: '+error.message);del.disabled=false;return;}
   if(window.MattRoute.hash.startsWith("#/events/")) window.MattRoute.hash="#/events";
   else if(typeof window.render==="function") window.render();
   else location.reload();

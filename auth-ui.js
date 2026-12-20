@@ -715,13 +715,10 @@ async function mattOpenAccountManager() {
   if (!body) return;
 
   const isMainAdmin = viewerUserId === '6UYgp0Lj7NMDRbIK3UBr40oNRLq2' && viewerIsAdmin;
-  let section = 'accounts';
-  const accountNav = () => `<nav class="account-mode-tabs matt-account-main-tabs" aria-label="Zarządzanie kontami"><button type="button" class="${section==='accounts'?'active':''}" data-account-section="accounts">AKTYWNE KONTA</button>${isMainAdmin?`<button type="button" class="${section==='trash'?'active':''}" data-account-section="trash">♲ KOSZ KONT</button><button type="button" class="${section==='content-trash'?'active':''}" data-account-section="content-trash">♲ KOSZ TREŚCI</button>`:''}</nav>`;
-  const bindNav = () => body.querySelectorAll('[data-account-section]').forEach(btn=>btn.onclick=()=>{
-    section=btn.dataset.accountSection;
-    if(section==='trash')renderAccountTrash();
-    else if(section==='content-trash')renderContentTrash();
-    else load().catch(e=>{body.innerHTML=accountNav()+'<p class="account-message">'+mattAccountEscape(e.message)+'</p>';bindNav();});
+  const accountNav = () => isMainAdmin?`<nav class="account-mode-tabs matt-account-main-tabs" aria-label="Zarządzanie kontami"><button type="button" data-go-central-trash>♲ PRZEJDŹ DO KOSZA W CENTRUM MODERACJI</button></nav>`:'';
+  const bindNav = () => body.querySelector('[data-go-central-trash]')?.addEventListener('click',()=>{
+    if(!window.MattSuite?.openTrash){alert('Moduł Centrum Moderacji nie jest jeszcze gotowy. Odśwież stronę.');return;}
+    modal.classList.remove('active');window.MattSuite.openTrash('account');
   });
   const invokeAccountAction = async payload => {
     const {data,error}=await firebaseClient.functions.invoke("admin-manage-users",{body:payload});
@@ -828,7 +825,6 @@ async function mattOpenAccountManager() {
 
   const draw = () => {
     const selected = accounts.find(a => a.auth_user_id === selectedId) || null;
-    section="accounts";
     body.innerHTML = `${accountNav()}${roleSummary()}<div class="account-manager-grid">
       <section class="account-list-panel">
         <div class="account-panel-title">
@@ -858,53 +854,6 @@ async function mattOpenAccountManager() {
     bindNav();
     bindSelected(selected);
   };
-
-  const renderContentTrash = async () => {
-    if(!isMainAdmin)return;
-    body.innerHTML=accountNav()+'<section class="matt-center-body matt-account-trash-content" data-content-trash>Ładowanie kosza…</section>';
-    bindNav();
-    const target=body.querySelector('[data-content-trash]');
-    try {
-      if(!window.MattSuite?.renderTrash)throw new Error('Moduł kosza jest jeszcze niedostępny. Odśwież stronę.');
-      await window.MattSuite.renderTrash(target);
-    }catch(error){target.textContent=error.message||'Nie udało się pobrać kosza treści.';}
-  };
-
-  const renderAccountTrash = async (notice='') => {
-    if(!isMainAdmin)return;
-    body.innerHTML=accountNav()+'<section class="account-panel matt-account-trash-content" data-account-trash>Ładowanie kosza kont…</section>';
-    bindNav();
-    const target=body.querySelector('[data-account-trash]');
-    try{
-      const data=await invokeAccountAction({action:'list_trash'});
-      if(!target.isConnected)return;
-      const rows=Array.isArray(data.data)?data.data:[];
-      const formatDate=value=>{const d=new Date(value);return Number.isNaN(d.getTime())?'—':d.toLocaleDateString('pl-PL');};
-      target.innerHTML=`<div class="matt-center-note"><strong>KOSZ KONT</strong><p>Konta w koszu nie mogą się logować. Przywrócenie zachowuje ten sam identyfikator, rolę, uprawnienia i powiązane dane. Po 30 dniach konto zostanie oznaczone do przeglądu. Możesz je przywrócić lub trwale usunąć ręcznie; konta nie są kasowane automatycznie.</p></div>
-      <p class="account-message" data-trash-message role="status">${mattAccountEscape(notice)}</p>
-      <div class="matt-account-trash-list">${rows.length?rows.map((a,i)=>`<article><img src="${mattAccountEscape(a.avatar_url||mattDefaultMonkey(a.auth_user_id))}" alt=""><div><strong>${mattAccountEscape(a.username||'Użytkownik')}</strong><small>${mattAccountEscape(a.email||'Brak e-maila')} · ${mattAccountEscape(roleMeta(a.role).label)}</small><small>W koszu od: ${formatDate(a.account_trashed_at)} · ${Date.now()-new Date(a.account_trashed_at).getTime()>=30*86400000?'Można uporządkować':'Do przeglądu: '+formatDate(new Date(a.account_trashed_at).getTime()+30*86400000)}</small></div><div class="matt-account-trash-actions"><button type="button" class="account-primary" data-restore-account="${i}">PRZYWRÓĆ</button><button type="button" class="account-secondary" data-purge-account="${i}">USUŃ NA STAŁE</button></div></article>`).join(''):'<div class="account-empty"><strong>Kosz kont jest pusty.</strong><p>Usunięte od teraz konta będą pojawiać się tutaj.</p></div>'}</div>`;
-      const run=async (action,i)=>{
-        const account=rows[i];if(!account)return;
-        let confirmation='';
-        if(action==='purge_user'){
-          confirmation=prompt(`Trwale usunąć konto ${account.username}? Nie będzie można go przywrócić. Wpisz jego nick dokładnie:`);
-          if(confirmation!==String(account.username||''))return;
-        }else if(!confirm(`Przywrócić konto ${account.username||'użytkownika'}?`))return;
-        target.querySelectorAll('button').forEach(b=>b.disabled=true);
-        const message=target.querySelector('[data-trash-message]');
-        if(message)message.textContent='Zapisywanie…';
-        try{
-          await invokeAccountAction({action,userId:account.auth_user_id,confirmation});
-          if(!target.isConnected)return;
-          if(action==='restore_user')selectedId=account.auth_user_id;
-          await renderAccountTrash(action==='restore_user'?'Konto przywrócono.':'Konto usunięto na stałe.');
-        }catch(e){if(message)message.textContent=e.message;target.querySelectorAll('button').forEach(b=>b.disabled=false);}
-      };
-      target.querySelectorAll('[data-restore-account]').forEach(b=>b.onclick=()=>run('restore_user',Number(b.dataset.restoreAccount)));
-      target.querySelectorAll('[data-purge-account]').forEach(b=>b.onclick=()=>run('purge_user',Number(b.dataset.purgeAccount)));
-    }catch(error){target.textContent=error.message||'Nie udało się pobrać kosza kont. Wymagana aktualizacja Workera.';}
-  };
-
 
   const renderAccountEditor = account => {
     const tabs = `<div class="account-mode-tabs">

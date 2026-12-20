@@ -1376,8 +1376,13 @@
 
       root.querySelector('#addReward').onclick=()=>form({});
       root.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
-        await client.from('rewards').delete().eq('id',b.dataset.del);
-        load();
+        if(!confirm('Przenieść nagrodę do kosza?'))return;
+        b.disabled=true;
+        try{
+          if(!window.MattSuite?.trashRecord)throw new Error('Moduł kosza jest niedostępny. Odśwież stronę.');
+          await window.MattSuite.trashRecord('reward',b.dataset.del);
+          notify('Nagroda przeniesiona do kosza.');await load();
+        }catch(e){notify(e.message||'Nie udało się przenieść nagrody do kosza.','error');b.disabled=false;}
       });
       root.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
         form(rewards.find(x=>String(x.id)===String(b.dataset.edit)));
@@ -4422,10 +4427,9 @@
         if(!confirm(`Usunąć event „${row.title||'Bez nazwy'}”? Przed usunięciem zostanie utworzony automatyczny backup.`)) return;
         btn.disabled=true;
         try {
-          await eventAdminBackup(`AUTO: przed usunięciem eventu — ${row.title||'event'}`);
-          const {error}=await window.firebaseClient.from('events').delete().eq('id',row.id);
-          if(error) throw error;
-          notify('Event został usunięty.');
+          if(!window.MattSuite?.trashEvent)throw new Error('Moduł kosza jest niedostępny. Odśwież stronę.');
+          await window.MattSuite.trashEvent(row);
+          notify('Event został przeniesiony do kosza.');
           if(currentRoute()===`events/${row.id}`){ window.MattRoute.hash='#/events'; return; }
           if(typeof window.render==='function') await window.render();
           await draw(); refreshToolbar();
@@ -4645,7 +4649,7 @@
       $('[data-delete-current]',form)?.addEventListener('click',async()=>{
         if(!row?.id || !has('events.delete')) return;
         if(!confirm(`Usunąć event „${row.title||'Bez nazwy'}”?`)) return;
-        try{await eventAdminBackup(`AUTO: przed usunięciem eventu — ${row.title||'event'}`);const {error}=await window.firebaseClient.from('events').delete().eq('id',row.id);if(error)throw error;notify('Event usunięty.');if(currentRoute()===`events/${row.id}`){window.MattRoute.hash='#/events';return;}if(typeof window.render==='function')await window.render();await draw();refreshToolbar();}catch(error){notify(error.message,'error');}
+        try{if(!window.MattSuite?.trashEvent)throw new Error('Moduł kosza jest niedostępny. Odśwież stronę.');await window.MattSuite.trashEvent(row);notify('Event przeniesiony do kosza.');if(currentRoute()===`events/${row.id}`){window.MattRoute.hash='#/events';return;}if(typeof window.render==='function')await window.render();await draw();refreshToolbar();}catch(error){notify(error.message,'error');}
       });
       form.addEventListener('submit',async e=>{
         e.preventDefault(); const submit=$('button[type="submit"]',form); if(submit){submit.disabled=true;submit.textContent='ZAPISYWANIE…';}

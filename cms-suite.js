@@ -86,6 +86,8 @@
 
   let centerModal = null;
   let centerTab = 'history';
+  let centerTrashAdmin = false;
+  let trashCategory = 'all';
   let lastEventEditId = null;
   let linkResults = [];
   let alertCache = [];
@@ -172,21 +174,26 @@
     return window.MattCMS.save(key, value, { backup: options.backup === true, backupLabel: options.backupLabel });
   }
 
+  async function mutateCmsTrash(mutate){
+    const {f,db}=await window.mattBonusDB();
+    const ref=f.doc(db,'cms_data',KEYS.trash);
+    await f.runTransaction(db,async tx=>{
+      const snap=await tx.get(ref);
+      const old=snap.data()?.data;
+      const list=Array.isArray(old)?old:[];
+      tx.set(ref,{key:KEYS.trash,data:mutate(list),updated_at:new Date().toISOString()});
+    });
+  }
   async function addTrash(record) {
-    const nowMs = Date.now();
-    const trash = (await freshKey(KEYS.trash, []) || []).filter(item => !item?.expiresAt || new Date(item.expiresAt).getTime() > nowMs);
     const actor = await userId();
     const now = new Date();
     const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    trash.unshift({
-      id: uid(),
-      deletedAt: now.toISOString(),
-      expiresAt: expires.toISOString(),
-      deletedBy: { userId: actor, username: userName() },
-      ...clone(record)
-    });
-    await saveKey(KEYS.trash, trash, { backup:false });
-    return trash[0];
+    const entry={
+      id: uid(),deletedAt: now.toISOString(),expiresAt: expires.toISOString(),
+      deletedBy: { userId: actor, username: userName() },...clone(record)
+    };
+    await mutateCmsTrash(list=>[entry,...list]);
+    return entry;
   }
 
   async function purgeExpiredTrash() {
@@ -195,10 +202,7 @@
     trashPurgePromise = (async()=>{
       const trash = await freshKey(KEYS.trash, []);
       const list = Array.isArray(trash) ? trash : [];
-      const now = Date.now();
-      const active = list.filter(item => !item?.expiresAt || new Date(item.expiresAt).getTime() > now);
-      if (active.length !== list.length) await saveKey(KEYS.trash, active, { backup:false });
-      return active;
+      return list;
     })().finally(()=>{trashPurgePromise=null;});
     return trashPurgePromise;
   }
@@ -617,12 +621,14 @@
     ['bots','BOTY', [['lobby','MATT LOBBY',null]].filter(()=>viewerIsAdmin() || any('lobby.conflicts.view','lobby.config.view'))],
     ['history','HISTORIA',[[ 'history','Dziennik zmian','cms.history.view'],['search','Wyszukiwarka','cms.search']]],
     ['security','BEZPIECZEŃSTWO',[[ 'alerts','Alerty','cms.notifications.view'],['integrity','Integralność','cms.integrity.check'],['maintenance','Konserwacja','site.maintenance.manage']]],
+    ['trash','KOSZ',centerTrashAdmin?[['trash','Kosz centralny',null]]:[]],
     ['settings','USTAWIENIA',[[ 'links','Linki','cms.links.check'], ...(viewerIsAdmin() ? [['gmail','Gmail API',null]] : [])]]
   ].map(([id,label,children])=>[id,label,children.filter(([, ,permission])=>permission === null || has(permission))]).filter(([, ,children])=>children.length);
   const centerTabs = () => centerGroups().flatMap(([, ,children])=>children);
 
   async function openCenter(tab='history') {
     if (!viewerIsAdmin() && !any('cms.center.access','cms.history.view','cms.search','cms.notifications.view','cms.integrity.check','cms.links.check','cms.inbox.view','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage')) return;
+    centerTrashAdmin = viewerIsAdmin() && await userId() === '6UYgp0Lj7NMDRbIK3UBr40oNRLq2';
     const groups = centerGroups();
     const available = groups.flatMap(g=>g[2]);
     if (!available.length) return;
@@ -753,7 +759,7 @@
             <div class="matt-inbox-compose"><div class="matt-inbox-mail-kicker">Odpowiedź do zgłaszającego</div><label class="matt-inbox-note">Treść wiadomości<textarea rows="6" maxlength="5000" data-inbox-reply-text placeholder="Napisz odpowiedź…">${esc('Cześć '+String(x.twitch_nick||'')+',\n\n')}</textarea></label><div class="matt-inbox-mail-kicker" style="margin-top:14px">Podgląd całego e-maila</div><div class="matt-inbox-mail-preview"><div class="matt-inbox-mail-preview-body" data-inbox-preview-body></div><div class="matt-inbox-mail-signature"><em>Pozdrawiam i życzę miłego dnia,</em><div><strong>MatthevC</strong></div><div>🎮 Streamer Twitch | Content Creator</div><div><strong>MATT’S WORLD</strong></div></div></div><div style="margin-top:13px"><button type="button" class="matt-inbox-send" data-inbox-reply>➤ Wyślij odpowiedź przez Gmail</button></div><small style="display:block;margin-top:9px;color:#9b9da7">Podpis jest automatycznie dołączany przez Worker. Wysyłana jest treść wpisana powyżej.</small></div>
             ${Array.isArray(x.reply_history)&&x.reply_history.length?`<div class="matt-inbox-details"><strong>Historia odpowiedzi:</strong>${x.reply_history.map(r=>`<p>${esc(fmt(r.at))}: ${esc(r.message)}</p>`).join('')}</div>`:''}
             <label class="matt-inbox-note">Notatka wewnętrzna<textarea rows="2" maxlength="2000" data-inbox-note placeholder="Notatka administratora lub moderatora…">${esc(x.admin_note||'')}</textarea></label>
-            <div class="matt-inbox-compact-actions"><button class="matt-inbox-compact-save" data-inbox-save>Zapisz status i notatkę</button><button type="button" class="matt-inbox-delete" data-inbox-delete>✕ Usuń na stałe</button></div>
+            <div class="matt-inbox-compact-actions"><button class="matt-inbox-compact-save" data-inbox-save>Zapisz status i notatkę</button><button type="button" class="matt-inbox-delete" data-inbox-delete>♲ Przenieś do kosza</button></div>
           </div>`:''}
         </article>`;
       }).join(''):'<div class="matt-center-empty">Brak zgłoszeń dla wybranych filtrów.</div>';
@@ -777,15 +783,15 @@
       });
       $$('[data-inbox-delete]',list).forEach(btn=>btn.onclick=async()=>{
         const id=btn.closest('[data-inbox-id]').dataset.inboxId;
-        if(!confirm('Trwale usunąć zgłoszenie wraz z historią odpowiedzi? Tej operacji nie można cofnąć.'))return;
+        if(!confirm('Przenieść zgłoszenie wraz z historią odpowiedzi do kosza?'))return;
         btn.disabled=true;
         try{
-          await mattContactAdmin({action:'delete',id});
+          await centralTrashRequest({action:'move',kind:'contact',id});
           const index=rows.findIndex(x=>String(x.id)===id);
           if(index!==-1)rows.splice(index,1);
           expandedId=null;draw();
           inboxNewCount=rows.filter(x=>['new','progress'].includes(x.status)&&!x.deleted_at).length;paintInboxBadges();
-          toast('Zgłoszenie zostało trwale usunięte.');
+          toast('Zgłoszenie przeniesiono do kosza.');
         }catch(error){toast('Nie udało się usunąć: '+error.message,'error');btn.disabled=false;}
       });
       $$('[data-inbox-save]',list).forEach(btn=>btn.onclick=async()=>{
@@ -850,7 +856,7 @@
     });
     (trash||[]).forEach(item=>{
       const days=Math.ceil((new Date(item.expiresAt||0).getTime()-now)/(24*60*60*1000));
-      if(days<=5) alerts.push({key:['trash',item.id,item.deletedAt||item.expiresAt],level:'warn',kind:'KOSZ',title:`${item.label||'Element'} jest w koszu od prawie 30 dni`,detail:`Pozostało około ${Math.max(0,days)} dni do planowego uporządkowania.`});
+      if(days<=5) alerts.push({key:['trash',item.id,item.deletedAt||item.expiresAt],level:'warn',kind:'KOSZ',title:`${item.label||'Element'} — przegląd kosza`,detail:days<=0?'Element czeka na decyzję o przywróceniu lub trwałym usunięciu.':`Do przeglądu kosza pozostało około ${days} dni.`});
     });
     Object.entries(locks||{}).forEach(([lockKey,lock])=>{
       if(new Date(lock?.expiresAt||0).getTime()>now) alerts.push({key:['lock',lockKey,lock.username||'',lock.expiresAt],level:'info',kind:'EDYCJA',title:`Edytowane: ${lock.label||'element'}`,detail:`${lock.username||'Użytkownik'} · do ${fmt(lock.expiresAt)}`});
@@ -969,25 +975,120 @@
     });
   }
 
-  async function renderTrash(body) {
-    if(!has('cms.trash.view'))throw new Error('Brak dostępu do kosza treści.');
-    let trash=await purgeExpiredTrash();
-    trash=Array.isArray(trash)?trash:[];
-    const now=Date.now();
-    const groups=[['all','WSZYSTKO'],['event','EVENTY'],['download','PLIKI'],['discord','DISCORD'],['cms','TREŚCI CMS']];
-    body.innerHTML=`<div class="matt-center-note"><strong>KOSZ — 30 DNI</strong><p>Usuwane elementy strony trafiają do jednego kosza. Po 30 dniach wpis jest automatycznie usuwany z kosza. Do tego czasu możesz go przywrócić.</p></div><div class="matt-trash-filters">${groups.map(([id,label])=>`<button type="button" class="${id==='all'?'active':''}" data-trash-filter="${id}">${label}</button>`).join('')}</div><div class="matt-trash-list" data-trash-list>${trash.length?trash.map(item=>{const days=Math.max(0,Math.ceil((new Date(item.expiresAt||0).getTime()-now)/(86400000)));const kind=String(item.kind||'element').toLowerCase();const group=kind==='event'?'event':kind==='download'?'download':kind.startsWith('discord')?'discord':'cms';return `<article data-trash-group="${group}"><div><small>${esc(kind.toUpperCase())} · ${esc(fmt(item.deletedAt))}</small><strong>${esc(item.label||'Element')}</strong><span>usunął: ${esc(item.deletedBy?.username||'system')} · pozostało ${days} dni</span></div><div>${has('cms.trash.restore')?`<button data-trash-restore="${esc(item.id)}">PRZYWRÓĆ</button>`:''}${has('cms.trash.delete')?`<button class="danger" data-trash-delete="${esc(item.id)}">USUŃ NA STAŁE</button>`:''}</div></article>`}).join(''):'<div class="matt-center-empty">Kosz jest pusty.</div>'}</div>`;
-    $$('[data-trash-filter]',body).forEach(btn=>btn.onclick=()=>{const f=btn.dataset.trashFilter;$$('[data-trash-filter]',body).forEach(x=>x.classList.toggle('active',x===btn));$$('[data-trash-group]',body).forEach(x=>x.hidden=f!=='all'&&x.dataset.trashGroup!==f);});
-    $$('[data-trash-restore]',body).forEach(btn=>btn.onclick=async()=>{btn.disabled=true;try{if(await restoreTrashItem(btn.dataset.trashRestore))await renderTrash(body);}catch(e){toast(e.message||'Nie udało się przywrócić elementu.','error');}finally{btn.disabled=false;}});
-    $$('[data-trash-delete]',body).forEach(btn=>btn.onclick=async()=>{
-      if(!confirm('Usunąć ten element z kosza bez możliwości przywrócenia?'))return;
-      if(!has('cms.trash.delete'))return;
-      btn.disabled=true;try{const list=await freshKey(KEYS.trash,[]); const next=(list||[]).filter(x=>String(x.id)!==String(btn.dataset.trashDelete)); await saveKey(KEYS.trash,next,{backup:false}); toast('Element usunięty z kosza.'); await renderTrash(body);}catch(e){toast(e.message||'Nie udało się usunąć elementu.','error');}finally{btn.disabled=false;}
+  const TRASH_GROUPS = [
+    ['account','Konta','👤'],['event','Eventy','📅'],['command','Komendy','⌨'],['reward','Nagrody','🎁'],
+    ['download','Pliki do pobrania','📁'],['streamer','Polecani streamerzy','▶'],['moderation','Moderacja i korzyści','🛡'],
+    ['discord','Discord','💬'],['contact','Wnioski i kontakt','✉'],['lobby','MATT LOBBY','🎮'],
+    ['rules','Regulaminy','📋'],['website','Menu i treści strony','▤'],['other','Pozostałe','♲']
+  ];
+  const trashGroup = item => {
+    const key=String(item.sourceKey||''), kind=String(item.kind||'');
+    if(kind==='event'||key==='events')return 'event';
+    if(kind==='download'||key==='downloads_config')return 'download';
+    if(kind.startsWith('discord')||key.startsWith('discord'))return 'discord';
+    if(key==='commands')return 'command';
+    if(key==='rewards')return 'reward';
+    if(key==='streamers')return 'streamer';
+    if(key==='moderators'||key==='moderator_benefits')return 'moderation';
+    if(key==='contact_topics')return 'contact';
+    if(key.startsWith('rules:')||key==='rules')return 'rules';
+    if(key==='navigation'||key.startsWith('page_')||key.startsWith('site_')||key.startsWith('home_'))return 'website';
+    return 'other';
+  };
+  async function centralTrashRequest(payload){
+    const session=(await window.firebaseClient.auth.getSession())?.data?.session;
+    if(!session?.access_token)throw new Error('Zaloguj się ponownie.');
+    const response=await fetch('https://matt-world-auth.mateuszchrusciel95.workers.dev/trash/manage',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token},body:JSON.stringify(payload)});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok){
+      if(response.status===404 && (!result.error||/not found/i.test(result.error)))throw new Error('Worker nie obsługuje jeszcze centralnego kosza. Wdróż wersję central-trash-2 w Cloudflare.');
+      throw new Error(result.error||'Nie udało się wykonać operacji kosza (HTTP '+response.status+').');
+    }
+    return result;
+  }
+  async function trashRecord(kind,id){return centralTrashRequest({action:'move',kind,id});}
+  async function readCmsTrashStrict(){
+    const {f,db}=await window.mattBonusDB();
+    const snap=await f.getDocFromServer(f.doc(db,'cms_data',KEYS.trash));
+    const data=snap.data()?.data;
+    return Array.isArray(data)?data:[];
+  }
+  async function renderTrash(body, requestedCategory=trashCategory) {
+    if(!viewerIsAdmin() || await userId()!=='6UYgp0Lj7NMDRbIK3UBr40oNRLq2')throw new Error('Kosz jest dostępny wyłącznie dla głównego administratora.');
+    trashCategory=requestedCategory||'all';
+    body.innerHTML='<div class="matt-center-loading">Ładowanie centralnego kosza…</div>';
+    const sources=await Promise.allSettled([
+      readCmsTrashStrict(),centralTrashRequest({action:'list_accounts'}),centralTrashRequest({action:'list_contacts'}),centralTrashRequest({action:'list_records'})
+    ]);
+    if(!body.isConnected)return;
+    const sourceLabels=['Treści strony','Konta','Wnioski i kontakt','Nagrody i MATT LOBBY'];
+    const errors=sources.flatMap((r,i)=>r.status==='rejected'?[sourceLabels[i]+': '+(r.reason?.message||'Nie udało się pobrać danych')]:[]);
+    const rows=[];
+    const data=i=>sources[i].status==='fulfilled'?(i===0?sources[i].value:sources[i].value.data||[]):[];
+    data(0).forEach(item=>rows.push({source:'cms',id:item.id,group:trashGroup(item),title:item.label||'Element',detail:({moderators:'Profil moderacji',moderator_benefits:'Korzyść moderacji',contact_topics:'Temat kontaktu',navigation:'Nawigacja'})[item.sourceKey]||'',deletedAt:item.deletedAt,deletedBy:item.deletedBy?.username,reviewAt:item.expiresAt}));
+    data(1).forEach(a=>rows.push({source:'account',id:a.auth_user_id,group:'account',title:a.username||'Użytkownik',detail:({admin:'Administrator',moderator:'Moderator',user:'Użytkownik'})[a.role]||'Użytkownik',deletedAt:a.account_trashed_at,deletedBy:a.account_trashed_by,confirmation:a.username}));
+    data(2).forEach(x=>rows.push({source:'contact',id:x.id,group:'contact',title:x.topic||'Zgłoszenie',detail:x.twitch_nick||'',deletedAt:x.deleted_at,deletedBy:x.deleted_by}));
+    data(3).forEach(x=>rows.push({source:'record',id:x.id,group:x.kind==='reward'?'reward':x.kind==='lobby'?'lobby':'other',title:x.label||'Element',deletedAt:x.deletedAt,deletedBy:x.deletedBy}));
+    rows.sort((a,b)=>String(b.deletedAt||'').localeCompare(String(a.deletedAt||'')));
+    const now=Date.now(), reviewAt=x=>new Date(x.reviewAt||((new Date(x.deletedAt).getTime()||now)+30*86400000)).getTime();
+    const toReview=rows.filter(x=>reviewAt(x)<=now).length;
+    let query='';
+    body.innerHTML=`<section class="matt-central-trash">
+      <header class="matt-trash-overview"><div><h3>Centralny kosz</h3><p>Przywracaj usunięte elementy z różnych części strony w jednym miejscu. Po 30 dniach są oznaczane do przeglądu. Trwałe usunięcie wymaga potwierdzenia.</p></div><button type="button" class="matt-trash-refresh" data-trash-refresh>↻ Odśwież</button></header>
+      <div class="matt-trash-stats"><div><small>W koszu</small><strong>${rows.length}</strong></div><div><small>Do przeglądu</small><strong>${toReview}</strong></div><div><small>Kategorie z danymi</small><strong>${new Set(rows.map(x=>x.group)).size}</strong></div></div>
+      ${errors.length?`<div class="matt-trash-load-error" role="status"><strong>Nie wszystkie dane zostały pobrane.</strong>${errors.map(e=>`<p>${esc(e)}</p>`).join('')}</div>`:''}
+      <label class="matt-trash-search">Szukaj w koszu<input type="search" data-trash-search placeholder="Nazwa, nick lub fragment treści…" autocomplete="off"></label>
+      <nav class="matt-trash-categories" aria-label="Kategorie kosza">${[['all','Wszystko','♲'],...TRASH_GROUPS].map(([id,label,icon])=>`<button type="button" data-trash-filter="${id}" aria-pressed="${trashCategory===id}" class="${trashCategory===id?'active':''}"><span aria-hidden="true">${icon}</span><b>${esc(label)}</b><small>${id==='all'?rows.length:rows.filter(x=>x.group===id).length}</small></button>`).join('')}</nav>
+      <div data-trash-list class="matt-trash-sections"></div>
+    </section>`;
+    const list=$('[data-trash-list]',body);
+    const refresh=async()=>renderTrash(body,trashCategory);
+    const draw=()=>{
+      const visible=rows.filter(x=>(trashCategory==='all'||x.group===trashCategory)&&[x.title,x.detail,x.deletedBy].join(' ').toLocaleLowerCase('pl').includes(query.toLocaleLowerCase('pl')));
+      const selectedGroups=TRASH_GROUPS.filter(([id])=>visible.some(x=>x.group===id));
+      list.innerHTML=visible.length?selectedGroups.map(([id,label,icon])=>`<section class="matt-trash-section"><header><h4><span aria-hidden="true">${icon}</span> ${esc(label)}</h4><small>${visible.filter(x=>x.group===id).length}</small></header><div class="matt-trash-list">${visible.filter(x=>x.group===id).map(x=>{
+        const i=rows.indexOf(x),due=reviewAt(x)<=now;
+        return `<article><div><strong>${esc(x.title)}</strong>${x.detail?`<span>${esc(x.detail)}</span>`:''}<small>Usunięto: ${esc(x.deletedAt?fmt(x.deletedAt):'—')}${x.deletedBy?' · '+esc(x.deletedBy):''}</small><span class="matt-trash-date ${due?'due':''}">${due?'Do przeglądu':'Przegląd: '+esc(fmt(reviewAt(x)))}</span></div><div class="matt-trash-actions"><button type="button" data-trash-action="restore" data-trash-index="${i}">↶ PRZYWRÓĆ</button><button type="button" class="danger" data-trash-action="purge" data-trash-index="${i}">USUŃ NA STAŁE</button></div></article>`;
+      }).join('')}</div></section>`).join(''):`<div class="matt-center-empty">${errors.length?'Brak elementów w pobranych danych dla wybranego filtra.':'Brak elementów w wybranej kategorii.'}</div>`;
+      $$('[data-trash-action]',list).forEach(btn=>btn.onclick=async()=>{
+        const x=rows[Number(btn.dataset.trashIndex)];if(!x)return;
+        const restore=btn.dataset.trashAction==='restore';
+        let confirmation='';
+        if(!restore&&x.source==='account'){
+          confirmation=prompt(`Trwale usunąć konto „${x.title}”? Wpisz dokładnie jego nick:`);
+          if(!confirmation||confirmation!==x.confirmation)return;
+        }else if(x.source!=='cms'||!restore){
+          if(!confirm(restore?`Przywrócić „${x.title}”?`:`Trwale usunąć „${x.title}”? Tej operacji nie można cofnąć.`))return;
+        }
+        $$('button',body).forEach(b=>b.disabled=true);
+        try{
+          if(x.source==='cms'){
+            if(restore){if(!await restoreTrashItem(x.id))return;}
+            else await mutateCmsTrash(active=>active.filter(a=>String(a.id)!==String(x.id)));
+          }else{
+            await centralTrashRequest({action:(restore?'restore_':'purge_')+x.source,id:x.id,confirmation});
+            if(x.source==='contact')refreshInboxBadge(true);
+          }
+          if(!(restore&&x.source==='cms'))toast(restore?'Element został przywrócony.':'Element został usunięty z kosza.');
+          updateToolbarAlertBadge(true);
+          if(body.isConnected)await refresh();
+        }catch(e){toast(e.message||'Operacja nie powiodła się.','error');}
+        finally{$$('button',body).forEach(b=>b.disabled=false);}
+      });
+    };
+    $$('[data-trash-filter]',body).forEach(btn=>btn.onclick=()=>{
+      trashCategory=btn.dataset.trashFilter;
+      $$('[data-trash-filter]',body).forEach(b=>{b.classList.toggle('active',b===btn);b.setAttribute('aria-pressed',String(b===btn));});
+      draw();
     });
+    $('[data-trash-search]',body).oninput=e=>{query=e.target.value;draw();};
+    $('[data-trash-refresh]',body).onclick=refresh;
+    draw();
   }
 
   async function restoreTrashItem(id) {
     if(!has('cms.trash.restore'))throw new Error('Brak uprawnienia do przywracania treści.');
-    const trash=await freshKey(KEYS.trash,[]); const item=(trash||[]).find(x=>String(x.id)===String(id)); if(!item)return;
+    const trash=await readCmsTrashStrict(); const item=(trash||[]).find(x=>String(x.id)===String(id)); if(!item)return;
     if(!confirm(`Przywrócić „${item.label||'element'}”?`))return;
     if(item.kind==='event') {
       const r=item.payload||{}; const payload={};
@@ -999,7 +1100,6 @@
         if(existing.data)throw new Error('Event o tym identyfikatorze już istnieje. Nie nadpisano aktualnego eventu.');
       }
       let result=await window.firebaseClient.from('events').insert(payload).select().single();
-      if(result.error && payload.id){ delete payload.id; result=await window.firebaseClient.from('events').insert(payload).select().single(); }
       if(result.error)throw result.error;
       const restoredId=result.data?.id||r.id;
       if(restoredId){
@@ -1031,7 +1131,7 @@
     } else if(item.kind==='discord-bubble') {
       const arr=await freshKey('discord_join_bubbles',[]); arr.splice(Math.max(0,Math.min(arr.length,Number(item.meta?.index??arr.length))),0,item.payload); await window.MattCMS.save('discord_join_bubbles',arr);
     } else throw new Error('Ten typ elementu nie ma jeszcze procedury przywracania.');
-    const next=(trash||[]).filter(x=>String(x.id)!==String(id)); await saveKey(KEYS.trash,next,{backup:false}); toast('Element został przywrócony.'); if(typeof window.render==='function')await window.render(); updateToolbarAlertBadge(true); return true;
+    await mutateCmsTrash(active=>active.filter(x=>String(x.id)!==String(id))); toast('Element został przywrócony.'); if(typeof window.render==='function')await window.render(); updateToolbarAlertBadge(true); return true;
   }
 
   function restoreDiscordPreviewItem(data,item){
@@ -1477,7 +1577,7 @@
     addTrash, purgeExpiredTrash, trashCmsArrayItem, confirmSecureDelete, secureTrashDelete, describeAuditChange, trashNestedCmsArrayItem, trashDownloadItem, trashEvent, restoreTrashItem,
     getEventWorkflow, setEventWorkflow, saveEventWorkflowFromForm, duplicateEvent, showEventHistory, showCmsArrayItemHistory,
     attachFormAutosave, clearFormAutosave, acquireEditLock, releaseEditLock, openCenter, openPreviewOverlay, enableVisitorPreview,
-    buildAlerts, runIntegrityCheck, setAccountSecurity, renderTrash
+    buildAlerts, runIntegrityCheck, setAccountSecurity, renderTrash, trashRecord, openTrash:(category='all')=>{trashCategory=category;return openCenter('trash');}
   };
 
   install();

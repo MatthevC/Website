@@ -12783,3 +12783,33 @@ input,select,textarea{max-width:100%;box-sizing:border-box}
 .matt-account-trash-actions{display:flex;flex-wrap:wrap;gap:8px}
 .matt-account-trash-actions .account-secondary{color:#ff969e;border-color:#93404a}
 @media(max-width:600px){.matt-alert-list article>button,.matt-alert-mark-all{width:100%}.matt-account-trash-actions{width:100%}.matt-account-trash-actions button{flex:1}.matt-account-main-tabs button{flex:1 1 auto}}
+
+/* Centralny kosz, MATT STUDIO */
+.matt-central-trash{display:grid;gap:16px;min-width:0}
+.matt-trash-overview{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px;border:1px solid #3c3338;border-top:2px solid #f43d48;border-radius:12px;background:linear-gradient(120deg,#241a20,#191b20 75%)}
+.matt-trash-overview h3{margin:0 0 7px;font-size:21px;color:#f5f5f7}.matt-trash-overview p{margin:0;color:#afb1ba;font-size:13px;line-height:1.55;max-width:740px}
+.matt-trash-refresh{background:#24252c;border:1px solid #50515a;border-radius:8px;color:#fff;padding:9px 13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.matt-trash-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.matt-trash-stats>div{border:1px solid #33363f;background:#181a20;border-radius:10px;padding:12px 14px;display:grid;gap:6px}
+.matt-trash-stats small{font-size:12px;color:#a8aab4}.matt-trash-stats strong{font-size:24px;color:#fff}
+.matt-trash-search{display:grid;gap:6px;font-size:12px;color:#b9bac3;font-weight:700}
+.matt-trash-search input{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid #3c3e48;border-radius:8px;background:#111217;color:#fff}
+.matt-trash-categories{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
+.matt-trash-categories button{display:flex;gap:8px;align-items:center;text-align:left;background:#1a1c22;color:#e3e3e9;border:1px solid #363840;border-radius:8px;padding:10px;font-size:12px;cursor:pointer;min-width:0}
+.matt-trash-categories button b{flex:1;overflow-wrap:anywhere;line-height:1.3}
+.matt-trash-categories button small{color:#d8d8dc;background:#33363d;border-radius:6px;padding:2px 6px;font-size:11px}
+.matt-trash-categories button.active{border-color:#f34b56;background:#302027;color:#fff}
+.matt-trash-categories button.active small{background:#b82e3a;color:white}
+.matt-trash-categories button:hover,.matt-trash-refresh:hover{border-color:#f34b56}
+.matt-trash-sections{display:grid;gap:16px}.matt-trash-section{background:#17191e;border:1px solid #333640;border-radius:10px;padding:12px;min-width:0}
+.matt-trash-section>header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;color:#e8e8ed}
+.matt-trash-section h4{margin:0;font-size:14px}.matt-trash-section>header small{color:#aaaeb9}
+.matt-central-trash .matt-trash-list article{align-items:center;flex-wrap:wrap;gap:12px}
+.matt-central-trash .matt-trash-list article>div:first-child{min-width:150px;flex:1}
+.matt-central-trash .matt-trash-list article strong{font-size:14px;white-space:normal;overflow-wrap:anywhere}
+.matt-central-trash .matt-trash-list article small,.matt-central-trash .matt-trash-list article span{font-size:12px;white-space:normal;overflow-wrap:anywhere;color:#b4b6bd;display:block;margin-top:5px}
+.matt-central-trash .matt-trash-list article .matt-trash-date.due{color:#ffb65c;font-weight:700}
+.matt-trash-actions{display:flex;gap:7px;flex-wrap:wrap}.matt-central-trash .matt-trash-actions button{font-size:11px;padding:8px 11px}
+.matt-central-trash button:disabled{opacity:.55;cursor:wait}.matt-central-trash button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.matt-trash-load-error{background:#2c1a20;border:1px solid #8e3b46;border-radius:9px;padding:12px;color:#ffb9c1;font-size:12px;overflow-wrap:anywhere}.matt-trash-load-error p{margin:5px 0}
+@media(max-width:600px){.matt-trash-overview{flex-direction:column}.matt-trash-categories{grid-template-columns:repeat(2,minmax(0,1fr))}.matt-trash-stats{gap:6px}.matt-trash-stats>div{padding:9px}.matt-trash-stats strong{font-size:20px}.matt-trash-actions{width:100%}.matt-trash-actions button{flex:1}}
