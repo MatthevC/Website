@@ -12761,3 +12761,25 @@ input,select,textarea{max-width:100%;box-sizing:border-box}
  .site-header nav#main-nav.open{display:flex!important;flex-direction:column!important;}
  .site-header nav#main-nav.open > .nav-dropdown{flex-shrink:0!important;}
 }
+
+/* Alert read state and trash tabs, MATT STUDIO */
+.matt-alert-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0}
+.matt-alert-tools .matt-trash-filters{margin:0;display:flex;gap:6px;flex-wrap:wrap}
+.matt-alert-list article>button,.matt-alert-mark-all{background:#24272e;color:#f5f5f7;border:1px solid #525660;border-radius:7px;padding:8px 11px;font-size:12px;font-weight:700;cursor:pointer;line-height:1.35;white-space:normal;text-align:center}
+.matt-alert-list article>button:hover,.matt-alert-mark-all:hover{border-color:#fa4b58;background:#30242a}
+.matt-alert-list article>button:disabled,.matt-alert-mark-all:disabled{opacity:.5;cursor:default}
+.matt-alert-list article.matt-alert-read{border-color:#3b424d;background:#17191e}
+.matt-alert-list article .matt-alert-state{display:block;color:#ff8a93;font-size:11px;font-weight:700;margin-top:8px}
+.matt-alert-list article.matt-alert-read .matt-alert-state{color:#88dfac}
+.matt-alert-error{color:#ffb5ba;padding:10px 0}
+.matt-account-main-tabs{flex-wrap:wrap;border-bottom:1px solid #34363c;padding-bottom:12px}
+.matt-account-main-tabs button{border-radius:8px}
+.matt-account-trash-content{padding:10px 0;min-width:0}
+.matt-account-trash-list{display:grid;gap:10px}
+.matt-account-trash-list article{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:14px;background:#191b21;border:1px solid #363840;border-radius:10px}
+.matt-account-trash-list article img{height:48px;width:48px;object-fit:cover;border-radius:50%;flex:none}
+.matt-account-trash-list article>div:nth-child(2){flex:1;min-width:160px;display:grid;gap:5px;overflow-wrap:anywhere}
+.matt-account-trash-list article small{color:#b5b7c1}
+.matt-account-trash-actions{display:flex;flex-wrap:wrap;gap:8px}
+.matt-account-trash-actions .account-secondary{color:#ff969e;border-color:#93404a}
+@media(max-width:600px){.matt-alert-list article>button,.matt-alert-mark-all{width:100%}.matt-account-trash-actions{width:100%}.matt-account-trash-actions button{flex:1}.matt-account-main-tabs button{flex:1 1 auto}}

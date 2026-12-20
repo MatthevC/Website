@@ -1,8 +1,13 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function mainAdmin() { return signedIn() && request.auth.uid == '6UYgp0Lj7NMDRbIK3UBr40oNRLq2'; }
+    function mainAdmin() { return request.auth != null && request.auth.uid == '6UYgp0Lj7NMDRbIK3UBr40oNRLq2'; }
+    function signedIn() {
+      return request.auth != null && (mainAdmin() ||
+        (exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+         profile().get('account_trashed_at', null) == null &&
+         request.auth.token.auth_time >= profile().get('account_auth_after', 0)));
+    }
     function profile() { return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data; }
     function staff() { return signedIn() && (mainAdmin() || profile().role == 'admin' || profile().role == 'moderator'); }
     function perm(p) { return mainAdmin() || (signedIn() && profile().role == 'moderator' && p in profile().permissions); }
@@ -30,6 +35,14 @@ service cloud.firestore {
       allow get: if mainAdmin() || (signedIn() && request.auth.uid == uid);
       allow list: if mainAdmin();
       allow write: if false;
+    }
+    // Each staff member controls only their own read/unread state.
+    match /matt_alert_reads/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid && (mainAdmin() || profile().role == 'admin' || perm('cms.notifications.view'));
+      allow create, update: if signedIn() && request.auth.uid == uid && (mainAdmin() || profile().role == 'admin' || perm('cms.notifications.view')) &&
+        request.resource.data.keys().hasOnly(['readIds']) &&
+        request.resource.data.readIds is list && request.resource.data.readIds.size() <= 10000;
+      allow list, delete: if false;
     }
     match /matt_permission_catalog/{id} { allow read: if signedIn(); allow write: if false; }
     match /cms_data/{key} {

@@ -89,6 +89,53 @@
   let lastEventEditId = null;
   let linkResults = [];
   let alertCache = [];
+  let alertReadIds = new Set(), alertOwner = '', alertReadVersion = 0;
+  let alertReadReady = false, alertReadPending = null;
+  let alertFilter = 'unread';
+  const unreadAlerts = () => alertCache.filter(a=>!alertReadIds.has(a.id));
+  const alertKey = async key => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(key))))).map(b=>b.toString(16).padStart(2,'0')).join('');
+
+  function resetAlertOwner(owner) {
+    if (owner === alertOwner) return;
+    alertOwner=owner; alertReadIds=new Set(); alertCache=[]; alertReadReady=false; alertReadVersion++; alertReadPending=null;
+  }
+
+  async function loadAlertReads() {
+    const {f,db,auth}=await window.mattBonusDB();
+    const owner=auth.currentUser?.uid || '';
+    resetAlertOwner(owner);
+    if(!owner || !isStaff() || !has('cms.notifications.view')) return false;
+    if(alertReadPending) return alertReadPending;
+    const version=alertReadVersion;
+    const task=(async()=>{
+      try {
+        const snap=await f.getDocFromServer(f.doc(db,'matt_alert_reads',owner));
+        if(alertOwner!==owner || auth.currentUser?.uid!==owner || alertReadVersion!==version) return alertReadReady;
+        const ids=snap.data()?.readIds;
+        alertReadIds=new Set(Array.isArray(ids)?ids:[]);
+        alertReadReady=true;
+      } catch(error) {
+        console.warn('Nie udało się odczytać statusów alertów:',error.message);
+      }
+      return alertOwner===owner && alertReadReady;
+    })();
+    alertReadPending=task;
+    try{return await task;}finally{if(alertReadPending===task)alertReadPending=null;}
+  }
+
+  async function setAlertReads(ids, read) {
+    if(!isStaff() || !has('cms.notifications.view')) throw new Error('Brak dostępu do alertów.');
+    const {f,db,auth}=await window.mattBonusDB();
+    const owner=auth.currentUser?.uid;
+    if(!owner || owner!==alertOwner || !alertReadReady) throw new Error('Nie udało się odczytać statusów alertów. Odśwież zakładkę.');
+    if(!ids.length)return;
+    ++alertReadVersion;
+    await f.setDoc(f.doc(db,'matt_alert_reads',owner),{readIds:read?f.arrayUnion(...ids):f.arrayRemove(...ids)},{merge:true});
+    if(alertOwner!==owner || auth.currentUser?.uid!==owner)return;
+    ++alertReadVersion;
+    ids.forEach(id=>read?alertReadIds.add(id):alertReadIds.delete(id));
+    paintToolbarNotificationCount();
+  }
   let observerQueued = false;
   let integrityResults = [];
   let trashPurgePromise = null;
@@ -514,7 +561,7 @@
   function paintInboxBadges() { paintToolbarNotificationCount(); }
   function paintToolbarNotificationCount() {
     const inbox = isStaff() && inboxCountReady && (viewerIsAdmin() || has('cms.inbox.view')) ? inboxNewCount : 0;
-    const alerts = isStaff() && has('cms.notifications.view') ? alertCache.length : 0;
+    const alerts = isStaff() && has('cms.notifications.view') ? unreadAlerts().length : 0;
     const counts = {inbox, security: alerts, alerts};
     const paint = (btn, count) => {
       if (!btn) return;
@@ -779,39 +826,45 @@
 
   async function buildAlerts() {
     const alerts=[];
+    const owner=await userId();
+    resetAlertOwner(owner);
+    const readPromise=loadAlertReads().catch(()=>false);
     const [events,workflow,trash,locks] = await Promise.all([fetchEvents().catch(()=>[]), getEventWorkflow(true), freshKey(KEYS.trash,[]), freshKey(KEYS.locks,{})]);
     const now=Date.now();
     events.forEach(row=>{
       const meta=workflow[String(row.id)]||{};
       const vis=String(meta.visibility||'public');
-      if(!row.image_url) alerts.push({level:'high',kind:'EVENT',title:`${row.title||'Event'} nie ma grafiki`,detail:'Karta eventu może wyglądać niekompletnie.'});
-      if(!row.start_date) alerts.push({level:'high',kind:'EVENT',title:`${row.title||'Event'} nie ma daty rozpoczęcia`,detail:'Uzupełnij termin w edytorze.'});
-      if(vis==='draft') alerts.push({level:'info',kind:'SZKIC',title:`Szkic: ${row.title||'Event'}`,detail:'Event nie jest widoczny publicznie.'});
+      if(!row.image_url) alerts.push({key:['event',row.id,'image'],level:'high',kind:'EVENT',title:`${row.title||'Event'} nie ma grafiki`,detail:'Karta eventu może wyglądać niekompletnie.'});
+      if(!row.start_date) alerts.push({key:['event',row.id,'date'],level:'high',kind:'EVENT',title:`${row.title||'Event'} nie ma daty rozpoczęcia`,detail:'Uzupełnij termin w edytorze.'});
+      if(vis==='draft') alerts.push({key:['event',row.id,'draft',meta.updatedAt||''],level:'info',kind:'SZKIC',title:`Szkic: ${row.title||'Event'}`,detail:'Event nie jest widoczny publicznie.'});
       if(vis==='scheduled') {
         const t=new Date(meta.publishAt||row.publish_date||0).getTime();
-        if(t>now) alerts.push({level:'info',kind:'PUBLIKACJA',title:`Zaplanowano: ${row.title||'Event'}`,detail:`Publikacja ${fmt(t)}.`});
-        else if(t && t<=now) alerts.push({level:'warn',kind:'PUBLIKACJA',title:`Termin publikacji minął: ${row.title||'Event'}`,detail:'Strona pokaże event publicznie, ale warto zmienić status na PUBLICZNY.'});
+        if(t>now) alerts.push({key:['event',row.id,'scheduled',t],level:'info',kind:'PUBLIKACJA',title:`Zaplanowano: ${row.title||'Event'}`,detail:`Publikacja ${fmt(t)}.`});
+        else if(t && t<=now) alerts.push({key:['event',row.id,'overdue',t],level:'warn',kind:'PUBLIKACJA',title:`Termin publikacji minął: ${row.title||'Event'}`,detail:'Strona pokaże event publicznie, ale warto zmienić status na PUBLICZNY.'});
       }
     });
     const streamers=clone(window.MattCMS?.get('streamers',[])||[]);
     streamers.forEach(s=>{
-      if(s?._visibility==='draft') alerts.push({level:'info',kind:'STREAMER',title:`Szkic streamera: ${s.displayName||s.login||'bez nazwy'}`,detail:'Wpis czeka na publikację.'});
-      if(s?.channelUrl && !/^https:\/\/(?:www\.)?twitch\.tv\/[a-z0-9_]+/i.test(s.channelUrl)) alerts.push({level:'warn',kind:'TWITCH',title:`Sprawdź link Twitch: ${s.displayName||s.login||''}`,detail:s.channelUrl});
+      if(s?._visibility==='draft') alerts.push({key:['streamer',s.id||s.login||s.displayName,'draft'],level:'info',kind:'STREAMER',title:`Szkic streamera: ${s.displayName||s.login||'bez nazwy'}`,detail:'Wpis czeka na publikację.'});
+      if(s?.channelUrl && !/^https:\/\/(?:www\.)?twitch\.tv\/[a-z0-9_]+/i.test(s.channelUrl)) alerts.push({key:['streamer',s.id||s.login||s.displayName,'link',s.channelUrl],level:'warn',kind:'TWITCH',title:`Sprawdź link Twitch: ${s.displayName||s.login||''}`,detail:s.channelUrl});
     });
     (trash||[]).forEach(item=>{
       const days=Math.ceil((new Date(item.expiresAt||0).getTime()-now)/(24*60*60*1000));
-      if(days<=5) alerts.push({level:'warn',kind:'KOSZ',title:`${item.label||'Element'} jest w koszu od prawie 30 dni`,detail:`Pozostało około ${Math.max(0,days)} dni do planowego uporządkowania.`});
+      if(days<=5) alerts.push({key:['trash',item.id,item.deletedAt||item.expiresAt],level:'warn',kind:'KOSZ',title:`${item.label||'Element'} jest w koszu od prawie 30 dni`,detail:`Pozostało około ${Math.max(0,days)} dni do planowego uporządkowania.`});
     });
-    Object.values(locks||{}).forEach(lock=>{
-      if(new Date(lock?.expiresAt||0).getTime()>now) alerts.push({level:'info',kind:'EDYCJA',title:`Edytowane: ${lock.label||'element'}`,detail:`${lock.username||'Użytkownik'} · do ${fmt(lock.expiresAt)}`});
+    Object.entries(locks||{}).forEach(([lockKey,lock])=>{
+      if(new Date(lock?.expiresAt||0).getTime()>now) alerts.push({key:['lock',lockKey,lock.username||'',lock.expiresAt],level:'info',kind:'EDYCJA',title:`Edytowane: ${lock.label||'element'}`,detail:`${lock.username||'Użytkownik'} · do ${fmt(lock.expiresAt)}`});
     });
     const maintenance=window.MattCMS?.get(KEYS.maintenance,null);
     if(maintenance?.enabled) alerts.unshift({level:'high',kind:'STRONA',title:'Tryb konserwacji całej strony jest WŁĄCZONY',detail:String(maintenance.message||'Publiczna strona jest wyłączona.')});
     else if(Array.isArray(maintenance?.sections) && maintenance.sections.length) alerts.unshift({level:'warn',kind:'STRONA',title:`Wyłączone sekcje: ${maintenance.sections.length}`,detail:`Dla odwiedzających niedostępne: ${maintenance.sections.join(', ')}.`});
     linkResults.filter(x=>x.ok===false).forEach(x=>alerts.push({level:'warn',kind:'LINK',title:'Niedostępny link',detail:x.url}));
     integrityResults.filter(x=>x.level==='high'||x.level==='warn').slice(0,12).forEach(x=>alerts.push({level:x.level,kind:'INTEGRALNOŚĆ',title:x.title,detail:x.detail||x.area}));
-    alertCache=alerts;
-    return alerts;
+    const keyed=await Promise.all(alerts.map(async a=>({...a,id:await alertKey(a.key||[a.kind,a.title,a.detail])})));
+    await readPromise;
+    if(alertOwner!==owner || await userId()!==owner || !isStaff() || !has('cms.notifications.view'))return [];
+    alertCache=[...new Map(keyed.map(a=>[a.id,a])).values()];
+    return alertCache;
   }
 
   function auditLabel(action='') {
@@ -917,26 +970,34 @@
   }
 
   async function renderTrash(body) {
+    if(!has('cms.trash.view'))throw new Error('Brak dostępu do kosza treści.');
     let trash=await purgeExpiredTrash();
     trash=Array.isArray(trash)?trash:[];
     const now=Date.now();
     const groups=[['all','WSZYSTKO'],['event','EVENTY'],['download','PLIKI'],['discord','DISCORD'],['cms','TREŚCI CMS']];
     body.innerHTML=`<div class="matt-center-note"><strong>KOSZ — 30 DNI</strong><p>Usuwane elementy strony trafiają do jednego kosza. Po 30 dniach wpis jest automatycznie usuwany z kosza. Do tego czasu możesz go przywrócić.</p></div><div class="matt-trash-filters">${groups.map(([id,label])=>`<button type="button" class="${id==='all'?'active':''}" data-trash-filter="${id}">${label}</button>`).join('')}</div><div class="matt-trash-list" data-trash-list>${trash.length?trash.map(item=>{const days=Math.max(0,Math.ceil((new Date(item.expiresAt||0).getTime()-now)/(86400000)));const kind=String(item.kind||'element').toLowerCase();const group=kind==='event'?'event':kind==='download'?'download':kind.startsWith('discord')?'discord':'cms';return `<article data-trash-group="${group}"><div><small>${esc(kind.toUpperCase())} · ${esc(fmt(item.deletedAt))}</small><strong>${esc(item.label||'Element')}</strong><span>usunął: ${esc(item.deletedBy?.username||'system')} · pozostało ${days} dni</span></div><div>${has('cms.trash.restore')?`<button data-trash-restore="${esc(item.id)}">PRZYWRÓĆ</button>`:''}${has('cms.trash.delete')?`<button class="danger" data-trash-delete="${esc(item.id)}">USUŃ NA STAŁE</button>`:''}</div></article>`}).join(''):'<div class="matt-center-empty">Kosz jest pusty.</div>'}</div>`;
     $$('[data-trash-filter]',body).forEach(btn=>btn.onclick=()=>{const f=btn.dataset.trashFilter;$$('[data-trash-filter]',body).forEach(x=>x.classList.toggle('active',x===btn));$$('[data-trash-group]',body).forEach(x=>x.hidden=f!=='all'&&x.dataset.trashGroup!==f);});
-    $$('[data-trash-restore]',body).forEach(btn=>btn.onclick=()=>restoreTrashItem(btn.dataset.trashRestore));
+    $$('[data-trash-restore]',body).forEach(btn=>btn.onclick=async()=>{btn.disabled=true;try{if(await restoreTrashItem(btn.dataset.trashRestore))await renderTrash(body);}catch(e){toast(e.message||'Nie udało się przywrócić elementu.','error');}finally{btn.disabled=false;}});
     $$('[data-trash-delete]',body).forEach(btn=>btn.onclick=async()=>{
       if(!confirm('Usunąć ten element z kosza bez możliwości przywrócenia?'))return;
-      const list=await freshKey(KEYS.trash,[]); const next=(list||[]).filter(x=>String(x.id)!==String(btn.dataset.trashDelete)); await saveKey(KEYS.trash,next,{backup:false}); toast('Element usunięty z kosza.'); openCenter('trash');
+      if(!has('cms.trash.delete'))return;
+      btn.disabled=true;try{const list=await freshKey(KEYS.trash,[]); const next=(list||[]).filter(x=>String(x.id)!==String(btn.dataset.trashDelete)); await saveKey(KEYS.trash,next,{backup:false}); toast('Element usunięty z kosza.'); await renderTrash(body);}catch(e){toast(e.message||'Nie udało się usunąć elementu.','error');}finally{btn.disabled=false;}
     });
   }
 
   async function restoreTrashItem(id) {
+    if(!has('cms.trash.restore'))throw new Error('Brak uprawnienia do przywracania treści.');
     const trash=await freshKey(KEYS.trash,[]); const item=(trash||[]).find(x=>String(x.id)===String(id)); if(!item)return;
     if(!confirm(`Przywrócić „${item.label||'element'}”?`))return;
     if(item.kind==='event') {
       const r=item.payload||{}; const payload={};
       ['id','title','description','start_date','end_date','publish_date','image_url','main_image_url','main_image_fit','image_fit','image_mode','media_revision'].forEach(k=>{if(r[k]!==undefined)payload[k]=r[k];});
       payload.end_date = eventEndForDb(payload.end_date, item.meta?.workflow?.ongoing === true);
+      if(payload.id){
+        const existing=await window.firebaseClient.from('events').select('id').eq('id',String(payload.id)).maybeSingle();
+        if(existing.error)throw new Error(existing.error.message||'Nie udało się sprawdzić istniejącego eventu.');
+        if(existing.data)throw new Error('Event o tym identyfikatorze już istnieje. Nie nadpisano aktualnego eventu.');
+      }
       let result=await window.firebaseClient.from('events').insert(payload).select().single();
       if(result.error && payload.id){ delete payload.id; result=await window.firebaseClient.from('events').insert(payload).select().single(); }
       if(result.error)throw result.error;
@@ -952,7 +1013,7 @@
         },{backup:false});
       }
     } else if(item.kind==='cms-array') {
-      const arr=await freshKey(item.sourceKey,[]); const next=Array.isArray(arr)?arr:[]; const index=Math.max(0,Math.min(next.length,Number(item.meta?.index??next.length))); next.splice(index,0,item.payload); await window.MattCMS.save(item.sourceKey,next);
+      const arr=await freshKey(item.sourceKey,[]); const next=Array.isArray(arr)?arr:[]; if(next.some(x=>JSON.stringify(x)===JSON.stringify(item.payload)))throw new Error('Identyczny element już znajduje się na stronie. Nie utworzono duplikatu.'); const index=Math.max(0,Math.min(next.length,Number(item.meta?.index??next.length))); next.splice(index,0,item.payload); await window.MattCMS.save(item.sourceKey,next);
     } else if(item.kind==='cms-nested-array') {
       const arr=await freshKey(item.sourceKey,[]); const next=Array.isArray(arr)?arr:[]; const parent=next[Number(item.meta?.parentIndex)]; if(!parent) throw new Error('Nie znaleziono elementu nadrzędnego do przywrócenia.'); const childKey=String(item.meta?.childKey||'children'); parent[childKey]=Array.isArray(parent[childKey])?parent[childKey]:[]; const index=Math.max(0,Math.min(parent[childKey].length,Number(item.meta?.index??parent[childKey].length))); parent[childKey].splice(index,0,item.payload); await window.MattCMS.save(item.sourceKey,next);
     } else if(item.kind==='download') {
@@ -970,7 +1031,7 @@
     } else if(item.kind==='discord-bubble') {
       const arr=await freshKey('discord_join_bubbles',[]); arr.splice(Math.max(0,Math.min(arr.length,Number(item.meta?.index??arr.length))),0,item.payload); await window.MattCMS.save('discord_join_bubbles',arr);
     } else throw new Error('Ten typ elementu nie ma jeszcze procedury przywracania.');
-    const next=(trash||[]).filter(x=>String(x.id)!==String(id)); await saveKey(KEYS.trash,next,{backup:false}); toast('Element został przywrócony.'); if(typeof window.render==='function')await window.render(); openCenter('trash');
+    const next=(trash||[]).filter(x=>String(x.id)!==String(id)); await saveKey(KEYS.trash,next,{backup:false}); toast('Element został przywrócony.'); if(typeof window.render==='function')await window.render(); updateToolbarAlertBadge(true); return true;
   }
 
   function restoreDiscordPreviewItem(data,item){
@@ -984,10 +1045,26 @@
   }
 
   async function renderAlerts(body) {
-    const alerts=await buildAlerts();
-    body.innerHTML=`<div class="matt-center-note"><strong>CENTRUM POWIADOMIEŃ</strong><p>Alerty są wyliczane na podstawie bieżących danych strony. Nie wymagają dodatkowej tabeli w Firebase.</p></div><div class="matt-alert-list">${alerts.length?alerts.map(a=>`<article class="${esc(a.level)}"><span>${esc(a.kind)}</span><div><strong>${esc(a.title)}</strong><p>${esc(a.detail)}</p></div></article>`).join(''):'<div class="matt-center-empty"><strong>Wszystko wygląda dobrze.</strong><p>Brak aktywnych ostrzeżeń.</p></div>'}</div>`;
-    updateToolbarAlertBadge();
-    paintInboxBadges();
+    await buildAlerts();
+    const draw=()=>{
+      const unread=unreadAlerts();
+      const items=alertCache.filter(a=>alertFilter==='all'||(alertFilter==='read')===alertReadIds.has(a.id));
+      body.innerHTML=`<div class="matt-center-note"><strong>CENTRUM POWIADOMIEŃ</strong><p>Oznaczenie alertu jako przeczytany ukrywa jego licznik, ale nie usuwa ostrzeżenia ani danych.</p></div>
+        <div class="matt-alert-tools"><div class="matt-trash-filters" aria-label="Filtr alertów">${[['unread','Nieprzeczytane ('+unread.length+')'],['all','Wszystkie ('+alertCache.length+')'],['read','Przeczytane ('+(alertCache.length-unread.length)+')']].map(([id,label])=>`<button type="button" class="${alertFilter===id?'active':''}" data-alert-filter="${id}">${esc(label)}</button>`).join('')}</div>
+        <button type="button" class="matt-alert-mark-all" data-alert-all ${!unread.length||!alertReadReady?'disabled':''}>✓ Oznacz wszystkie jako przeczytane</button></div>
+        ${!alertReadReady?'<p class="matt-alert-error" role="status">Nie udało się pobrać statusów z Firebase. Odśwież zakładkę po sprawdzeniu połączenia i reguł.</p>':''}
+        <div class="matt-alert-list">${items.length?items.map((a,i)=>{const read=alertReadIds.has(a.id);return `<article class="${esc(a.level)}${read?' matt-alert-read':''}"><span>${esc(a.kind)}</span><div><strong>${esc(a.title)}</strong><p>${esc(a.detail)}</p><small class="matt-alert-state">${read?'✓ Przeczytany':'● Nowy'}</small></div><button type="button" data-alert-toggle="${i}" ${!alertReadReady?'disabled':''}>${read?'Oznacz jako nieprzeczytany':'✓ Oznacz jako przeczytany'}</button></article>`;}).join(''):'<div class="matt-center-empty"><strong>'+(alertCache.length?(alertFilter==='read'?'Brak przeczytanych alertów.':'Wszystkie alerty zostały przeczytane.'):'Brak aktywnych ostrzeżeń.')+'</strong></div>'}</div>`;
+      const change=async(ids,read)=>{
+        body.querySelectorAll('button').forEach(b=>b.disabled=true);
+        try{await setAlertReads(ids,read);draw();}
+        catch(e){toast(e.message||'Nie udało się zapisać statusu alertu.','error');draw();}
+      };
+      $$('[data-alert-filter]',body).forEach(btn=>btn.onclick=()=>{alertFilter=btn.dataset.alertFilter;draw();});
+      $('[data-alert-all]',body).onclick=()=>change(unread.map(a=>a.id),true);
+      $$('[data-alert-toggle]',body).forEach(btn=>btn.onclick=()=>{const a=items[Number(btn.dataset.alertToggle)];if(a)change([a.id],!alertReadIds.has(a.id));});
+    };
+    draw();
+    paintToolbarNotificationCount();
   }
 
   async function collectLinks() {
@@ -1357,7 +1434,12 @@
     window.addEventListener('matt-route-change',()=>setTimeout(enhanceDom,50));
     window.setInterval(refreshInboxBadge, INBOX_POLL_MS);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshInboxBadge();});
-    window.addEventListener('matt-auth-change',()=>setTimeout(refreshInboxBadge,500));
+    window.addEventListener('matt-auth-change',async event=>{
+      if(event?.detail?.preview===true)return;
+      const owner=isStaff()?await userId().catch(()=>''):'';
+      resetAlertOwner(owner); alertRefreshAt=0; inboxLastCheckAt=0; inboxCountReady=false;
+      paintToolbarNotificationCount(); updateToolbarAlertBadge(true); setTimeout(()=>refreshInboxBadge(true),500);
+    });
     window.setTimeout(refreshInboxBadge,1500);
     document.addEventListener('DOMContentLoaded',()=>setTimeout(()=>{applyModeratorPreviewFromStorage();enhanceDom();},100));
     if(document.readyState!=='loading')setTimeout(()=>{applyModeratorPreviewFromStorage();enhanceDom();},100);
@@ -1395,7 +1477,7 @@
     addTrash, purgeExpiredTrash, trashCmsArrayItem, confirmSecureDelete, secureTrashDelete, describeAuditChange, trashNestedCmsArrayItem, trashDownloadItem, trashEvent, restoreTrashItem,
     getEventWorkflow, setEventWorkflow, saveEventWorkflowFromForm, duplicateEvent, showEventHistory, showCmsArrayItemHistory,
     attachFormAutosave, clearFormAutosave, acquireEditLock, releaseEditLock, openCenter, openPreviewOverlay, enableVisitorPreview,
-    buildAlerts, runIntegrityCheck, setAccountSecurity
+    buildAlerts, runIntegrityCheck, setAccountSecurity, renderTrash
   };
 
   install();

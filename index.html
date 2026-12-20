@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Oficjalna strona społeczności kanału Twitch. Regulaminy, komendy, VIP, moderacja, Discord i eventy.">
   <title>MatthevC — Centrum społeczności</title>
-  <link rel="stylesheet" href="style.css?v=20261215-login-v1">
+  <link rel="stylesheet" href="style.css?v=20261220-alert-trash">
 <style>
 /* MATT KONTAKT 2.3 — licznik nowych wniosków */
 .matt-inbox-notification{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;margin-left:7px;border-radius:99px;background:#ed303a;color:#fff;font-size:11px;font-weight:900;line-height:1;box-shadow:0 0 0 2px #161013;vertical-align:middle}
@@ -259,7 +259,7 @@
 <script src="phasmophobia.js?v=clean-1"></script>
 <script src="app.js?v=20261215-start-v1"></script>
 <script src="matt-login-alias.js?v=1"></script>
-<script src="auth-ui.js?v=20261213-accounts-v4"></script>
+<script src="auth-ui.js?v=20261220-alert-trash"></script>
 <script src="lobby-config.js?v=1"></script>
 <script src="lobby-panel.js?v=7"></script>
 <script>
@@ -269,7 +269,7 @@
     const role = event?.detail?.role || window.currentUserRole || 'guest';
     if (loaded || (role !== 'admin' && role !== 'moderator')) return;
     loaded = true;
-    ['cms-admin.js?v=manager-return-20261214-2','cms-suite.js?v=gmail-settings-1'].forEach(function(src){
+    ['cms-admin.js?v=manager-return-20261214-2','cms-suite.js?v=20261220-alert-trash'].forEach(function(src){
       const script = document.createElement('script');
       script.src = src;
       script.defer = true;
@@ -320,5 +320,5 @@
  </div>
 </div>
 
-<script src="bonus-tasks.js?v=1"></script><script src="bonus.js?v=3-ui"></script></body>
+<script src="bonus-tasks.js?v=1"></script><script src="bonus.js?v=20261220-alert-trash"></script></body>
 </html>
