@@ -60,10 +60,9 @@
     root.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>form(rows[b.dataset.edit]));
     root.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
       const r=rows[b.dataset.del];
-      if(confirm('Usunąć nagrodę?')){
-
-        await client.from('rewards').delete().eq('id',r.id);
-        load();
+      if(confirm('Przenieść nagrodę do kosza?')){
+        b.disabled=true;
+        try{if(!window.MattSuite?.trashRecord)throw new Error('Użyj MATT STUDIO, aby przenieść nagrodę do kosza.');await window.MattSuite.trashRecord('reward',r.id);await load();}catch(e){alert(e.message);b.disabled=false;}
       }
     });
   }
