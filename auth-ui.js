@@ -697,9 +697,7 @@ async function mattOpenAccountManager() {
     modal.innerHTML = `<div class="account-manager-box" role="dialog" aria-modal="true">
       <header class="account-manager-head">
         <div>
-          <span>ZARZĄDZANIE KONTAMI</span>
           <h2>ZARZĄDZAJ KONTAMI</h2>
-          <p>Podglądaj użytkowników, nadawaj role i uprawnienia oraz wykonuj awaryjne operacje na kontach zgodnie z przydzielonym zakresem dostępu.</p>
         </div>
         <button type="button" data-account-close aria-label="Zamknij">×</button>
       </header>
@@ -811,12 +809,18 @@ async function mattOpenAccountManager() {
     return [];
   };
 
-  const accountStatus = account => {
+  const accountStatus = (account, compact=false) => {
     const technical = account?.must_complete_account === true;
-    if (technical) return `<span class="account-badge pending">WYMAGA KONFIGURACJI</span>`;
+    if (technical) return `<span class="account-badge pending" title="Konto wymaga konfiguracji">${compact?"Konfiguracja":"WYMAGA KONFIGURACJI"}</span>`;
     if (account.role === "admin") return `<span class="account-badge admin">ADMIN · ${catalog.length} upr.</span>`;
-    if (account.role === "moderator") return `<span class="account-badge moderator">MODERATOR · ${fullCount(account.permissions || [])} upr.</span>`;
+    if (account.role === "moderator") return `<span class="account-badge moderator">${compact&&isMainAdmin?"":"MODERATOR · "}${fullCount(account.permissions || [])} upr.</span>`;
     return `<span class="account-badge user">UŻYTKOWNIK · 0 upr.</span>`;
+  };
+
+  const specialtyName = (id, short=false) => {
+    if(moderatorAssignmentsError)return 'Stanowisko niedostępne';
+    const mod=window.MattModeratorRoles;
+    return (short?(mod?.shortLabels?.[id]||mod?.labels?.[id]):mod?.labels?.[id])||(short?'Wybór stanowiska':'Oczekuje na wybór stanowiska');
   };
 
   const roleSummary = () => {
@@ -836,19 +840,23 @@ async function mattOpenAccountManager() {
     body.innerHTML = `${accountNav()}${roleSummary()}<div class="account-manager-grid">
       <section class="account-list-panel">
         <div class="account-panel-title">
-          <div><small>KONTA</small><strong>${accounts.length} użytkowników</strong></div>
-          ${canAccount("accounts.create") ? '<button class="account-primary" type="button" data-new-account>+ NOWE KONTO</button>' : ''}
+          <div><strong>Konta (${accounts.length})</strong></div>
+          ${canAccount("accounts.create") ? '<button class="account-primary" type="button" data-new-account>+ Nowe konto</button>' : ''}
         </div>
         <div class="account-list">${accounts.map(a => {
           const isSelf = a.auth_user_id === viewerUserId;
-          return `<button type="button" class="account-row ${selectedId===a.auth_user_id?'active':''}" data-account-id="${mattAccountEscape(a.auth_user_id)}">
+          const assignment=moderatorAssignments.get(a.auth_user_id);
+          const emailLabel=a.must_complete_account===true?'Konto tymczasowe':a.email||'Brak e-maila';
+          return `<button type="button" class="account-row ${selectedId===a.auth_user_id?'active':''}" aria-pressed="${selectedId===a.auth_user_id}" data-account-id="${mattAccountEscape(a.auth_user_id)}">
             <img src="${mattAccountEscape(a.avatar_url || mattDefaultMonkey(a.auth_user_id || a.id))}" alt="">
-            <span>
+            <span class="ms-row-main">
               <strong>${mattAccountEscape(a.username || 'Użytkownik')}${isSelf ? ' <em>TY</em>' : ''}</strong>
-              <small>${a.must_complete_account === true ? 'Konto wymaga ustawienia/zmiany danych logowania' : mattAccountEscape(a.email || 'Brak e-maila')}</small>
-              ${isMainAdmin&&a.role==='moderator'?'<small data-ms-account-role style="color:#ff9ba2;white-space:normal">'+mattAccountEscape(moderatorAssignmentsError?'Stanowisko niedostępne':(window.MattModeratorRoles?.labels[moderatorAssignments.get(a.auth_user_id)]||'Oczekuje na wybór stanowiska'))+'</small>':''}
+              <small title="${mattAccountEscape(emailLabel)}">${mattAccountEscape(emailLabel)}</small>
+              <span class="ms-row-meta">
+                ${isMainAdmin&&a.role==='moderator'?'<span class="ms-row-role" data-ms-account-role title="'+mattAccountEscape(specialtyName(assignment))+'">'+mattAccountEscape(specialtyName(assignment,true))+'</span>':''}
+                ${accountStatus(a,true)}
+              </span>
             </span>
-            ${accountStatus(a)}
           </button>`;
         }).join("")}</div>
       </section>
@@ -869,9 +877,12 @@ async function mattOpenAccountManager() {
     const mod=window.MattModeratorRoles;
     if(moderatorAssignmentsError||!mod)return `<section class="ms-account"><h3>Stanowisko moderatora</h3><p>${mattAccountEscape(moderatorAssignmentsError||'Moduł stanowisk nie jest gotowy.')}</p><button class="account-secondary" type="button" data-ms-reload>Spróbuj ponownie</button></section>`;
     const current=moderatorAssignments.get(account.auth_user_id);
-    return `<section class="ms-account"><h3>Stanowisko moderatora i punktacja PREMII</h3><p>Stanowisko ustala kryteria premiowe. Uprawnienia konta pozostają bez zmian. Zmiana dotyczy nowych ocen i szkiców; już opublikowane wyniki nie zmieniają roli.</p>
-      <div class="ms-account-fields"><select data-ms-role-select aria-label="Stanowisko moderatora"><option value="" ${!mod.valid(current)?'selected':''}>Do samodzielnego wyboru przy logowaniu</option>${mod.labels.map((name,i)=>`<option value="${i}" ${current===i?'selected':''}>${mattAccountEscape(name)}</option>`).join('')}</select><button class="account-primary" type="button" data-ms-save disabled>ZAPISZ STANOWISKO</button></div>
-      <div class="ms-points" data-ms-account-points>${mod.points(current)}</div><span class="ms-account-message" data-ms-account-status role="status"></span>
+    return `<section class="ms-account">
+      <div class="ms-account-head"><h3>Stanowisko i premia</h3><span class="ms-account-total" data-ms-account-total ${mod.valid(current)?'':'hidden'}>100 pkt łącznie</span></div>
+      <div class="ms-account-fields"><select data-ms-role-select aria-label="Stanowisko moderatora"><option value="" ${!mod.valid(current)?'selected':''}>Do wyboru przy logowaniu</option>${mod.labels.map((name,i)=>`<option value="${i}" ${current===i?'selected':''}>${mattAccountEscape(name)}</option>`).join('')}</select><button class="account-primary" type="button" data-ms-save disabled>Zapisz stanowisko</button></div>
+      <div class="ms-account-points" data-ms-account-points aria-label="Podział maksymalnej punktacji">${mod.accountPoints(current)}</div>
+      <details class="ms-account-help"><summary>ⓘ Wpływ stanowiska na premię</summary><p>Stanowisko określa kryteria premiowe, nie uprawnienia. Zmiana dotyczy nowych ocen i szkiców, a opublikowane wyniki zachowują poprzednie stanowisko.</p></details>
+      <span class="ms-account-message" data-ms-account-status role="status"></span>
     </section>`;
   };
 
@@ -901,7 +912,7 @@ async function mattOpenAccountManager() {
     const locked=account.auth_user_id===viewerUserId || (!viewerIsAdmin && currentRole==='admin') || !canAccount('accounts.permissions.change');
     return `<div class="account-simple-access">
       <h3>Szybkie nadawanie dostępu</h3>
-      <p>Najpierw wybierz rolę, następnie dodatkowe moduły. Tryb zaawansowany pozwala później odebrać pojedyncze uprawnienia.</p>
+      <p>Wybierz rolę i moduły dostępu. Pojedyncze uprawnienia zmienisz w trybie zaawansowanym.</p>
       <div class="account-simple-roles">
         ${Object.entries(simpleRoles).map(([key,r])=>`<label class="account-simple-role ${currentRole===key?'active':''}">
           <input type="radio" name="simple-role" data-simple-role="${key}" ${locked || !canAccount("accounts.role.change") || (key==="admin" && !viewerIsAdmin) ? "disabled" : ""} ${currentRole===key?'checked':''}>
@@ -1071,9 +1082,9 @@ async function mattOpenAccountManager() {
     const specialtySelect=body.querySelector('[data-ms-role-select]');
     const specialtySave=body.querySelector('[data-ms-save]');
     if(specialtySelect&&specialtySave&&isMainAdmin){
-      const mod=window.MattModeratorRoles,points=body.querySelector('[data-ms-account-points]'),message=body.querySelector('[data-ms-account-status]');
+      const mod=window.MattModeratorRoles,points=body.querySelector('[data-ms-account-points]'),message=body.querySelector('[data-ms-account-status]'),total=body.querySelector('[data-ms-account-total]');
       const read=()=>specialtySelect.value===''?null:Number(specialtySelect.value);
-      const sync=()=>{points.innerHTML=mod.points(read());specialtySave.disabled=read()===(moderatorAssignments.get(account.auth_user_id)??null);};
+      const sync=()=>{points.innerHTML=mod.accountPoints(read());total.hidden=!mod.valid(read());specialtySave.disabled=read()===(moderatorAssignments.get(account.auth_user_id)??null);};
       specialtySelect.addEventListener('change',()=>{message.textContent='';sync();});
       specialtySave.addEventListener('click',async()=>{
         const value=read();
@@ -1084,7 +1095,7 @@ async function mattOpenAccountManager() {
           moderatorAssignments.set(account.auth_user_id,value);
           const row=[...body.querySelectorAll('[data-account-id]')].find(x=>x.dataset.accountId===account.auth_user_id);
           const roleText=row?.querySelector('[data-ms-account-role]');
-          if(roleText)roleText.textContent=mod.valid(value)?mod.labels[value]:'Oczekuje na wybór stanowiska';
+          if(roleText){roleText.textContent=specialtyName(value,true);roleText.title=specialtyName(value);}
           message.textContent='Stanowisko zapisane.';
         }catch(e){message.textContent=e.message||'Nie udało się zapisać stanowiska.';}
         finally{specialtySelect.disabled=false;sync();}
