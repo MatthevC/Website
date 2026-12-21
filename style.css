@@ -12813,3 +12813,132 @@ input,select,textarea{max-width:100%;box-sizing:border-box}
 .matt-central-trash button:disabled{opacity:.55;cursor:wait}.matt-central-trash button:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .matt-trash-load-error{background:#2c1a20;border:1px solid #8e3b46;border-radius:9px;padding:12px;color:#ffb9c1;font-size:12px;overflow-wrap:anywhere}.matt-trash-load-error p{margin:5px 0}
 @media(max-width:600px){.matt-trash-overview{flex-direction:column}.matt-trash-categories{grid-template-columns:repeat(2,minmax(0,1fr))}.matt-trash-stats{gap:6px}.matt-trash-stats>div{padding:9px}.matt-trash-stats strong{font-size:20px}.matt-trash-actions{width:100%}.matt-trash-actions button{flex:1}}
+
+/* MATT WORLD | Poziomy pasek: kontrolki, nazwa panelu, narzędzia.
+   Pionowy oraz zwinięty pasek zachowują dotychczasowe reguły. */
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed) {
+  display:flex;
+  flex-wrap:wrap!important;
+  align-items:center;
+  align-content:flex-start;
+  justify-content:flex-start;
+  gap:6px;
+  padding:8px;
+  width:max-content;
+  max-width:calc(100vw - 20px)!important;
+  max-height:calc(100dvh - 16px);
+  box-sizing:border-box;
+  overflow-x:hidden!important;
+  overflow-y:auto!important;
+  white-space:normal;
+  reading-flow:flex-visual;
+}
+
+/* Wspólny rozmiar i kolor przycisków narzędziowych. */
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>button {
+  order:20;
+  flex:0 1 auto;
+  box-sizing:border-box;
+  width:auto;
+  min-width:0;
+  max-width:100%;
+  height:auto;
+  min-height:38px;
+  margin:0;
+  padding:8px 11px;
+  font-size:12px;
+  font-weight:650;
+  line-height:1.2;
+  text-align:center;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  border-radius:8px;
+}
+
+/* Kontrolki zawsze w kolejności z dobrze działającego paska pionowego. */
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>:is(.cms-toolbar-drag-handle,.cms-toolbar-toggle,.cms-toolbar-preferences,.cms-toolbar-orientation) {
+  flex:0 0 36px;
+  width:36px;
+  min-width:36px;
+  max-width:36px;
+  height:38px;
+  min-height:38px;
+  padding:0;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  background:#15161b;
+  color:#d5d6dd;
+  font-size:18px;
+  line-height:1;
+}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>.cms-toolbar-drag-handle {order:0;}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>.cms-toolbar-toggle {order:1;}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>.cms-toolbar-preferences {order:2;}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>.cms-toolbar-orientation {order:3;}
+
+/* Nazwa panelu oddziela kontrolki od właściwych funkcji. */
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>.cms-toolbar-title {
+  order:4;
+  flex:0 1 auto;
+  min-width:0;
+  max-width:100%;
+  min-height:38px;
+  justify-content:center;
+  padding:3px 11px;
+  margin:0 3px;
+  border-left:1px solid #33343b;
+  border-right:1px solid #33343b;
+  box-sizing:border-box;
+}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>.cms-toolbar-title strong {
+  font-size:10px;
+  line-height:1.25;
+  white-space:normal;
+}
+
+/* Domyślnie: Układ, Podgląd mobilny, MATT STUDIO, Ustawienia, Centrum.
+   Układ i podgląd mają równy priorytet, aby zachować ustawioną przez
+   użytkownika kolejność przypiętych narzędzi. */
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>:is([data-cms-action="layout"],[data-cms-action="mobile-preview"]) {
+  order:5;
+  min-width:0;
+  min-height:38px;
+  padding:8px 11px;
+}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>[data-cms-action="studio"] {order:6;}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>[data-cms-action="site"] {order:7;}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>[data-matt-suite-center] {order:8;}
+/* Dodatkowe przypięte skróty są za funkcjami głównymi; między sobą
+   zachowują kolejność z preferencji użytkownika. */
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>.matt-center-shortcut {order:9;}
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>:is([data-cms-action="save"],[data-cms-action="cancel"]) {order:10;}
+
+/* Na węższych ekranach kontrolki i nazwa panelu zajmują pierwszy wiersz,
+   a narzędzia układają się pod nimi bez przewijania w poziomie. */
+@media(max-width:1020px) {
+  #cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed) {
+    width:calc(100vw - 20px);
+    max-height:calc(100dvh - 16px);
+  }
+  #cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>.cms-toolbar-title {
+    flex:1 0 calc(100% - 168px);
+    margin:0;
+    border-right:0;
+    padding:3px 9px;
+  }
+}
+@media(max-width:600px) {
+  #cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed) {
+    width:calc(100vw - 16px);
+    max-width:calc(100vw - 16px)!important;
+    padding:7px;
+  }
+  #cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>button:not(:is(.cms-toolbar-drag-handle,.cms-toolbar-toggle,.cms-toolbar-preferences,.cms-toolbar-orientation)) {
+    flex:1 1 140px;
+    min-width:0;
+    min-height:40px;
+  }
+}
+/* Nic nie może odsłonić przycisku ukrytego przez uprawnienia lub piny. */
+#cms-admin-toolbar:not(.cms-toolbar-vertical):not(.cms-collapsed)>:is([hidden],.matt-user-unpinned,.matt-center-moved-tool) {display:none!important;}
