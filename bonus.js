@@ -1,5 +1,5 @@
 (()=>{'use strict';
-const roles=['Moderator Główny','Moderator Transmisji','Moderator Discorda','Koordynator Eventów'], tasks=window.bonusTasks, months=['Styczeń – luty','Marzec – kwiecień','Maj – czerwiec','Lipiec – sierpień','Wrzesień – październik','Listopad – grudzień'];
+const roles=window.MattModeratorRoles.labels, tasks=window.bonusTasks, months=['Styczeń – luty','Marzec – kwiecień','Maj – czerwiec','Lipiec – sierpień','Wrzesień – październik','Listopad – grudzień'];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const schemaVersion=2, conflictIndex=5, sharedIndex=tasks.length-1;
 const fmt=n=>Number(n).toLocaleString('pl-PL',{maximumFractionDigits:2});
@@ -47,7 +47,7 @@ const label=p=>months[Number(p.split('-')[1])-1]+' '+p.split('-')[0];
 const activePeriod=current<'2027-1'?'2027-1':current;
 const validPeriod=p=>typeof p==='string' && /^\d{4}-[1-6]$/.test(p) && p>='2027-1' && p<=activePeriod;
 const periods=()=>Array.from({length:Math.max(0,Number(activePeriod.split('-')[0])-2027+1)},(_,i)=>2027+i).flatMap(y=>months.map((_,i)=>y+'-'+(i+1))).filter(validPeriod);
-let personalPeriods=[],rankRows=[],rankPeriods=[],chosenYear='',renderVersion=0;
+let personalPeriods=[],rankRows=[],rankPeriods=[],chosenYear='',renderVersion=0,generalRole=null;
 const yearsOf=ps=>[...new Set(ps.map(p=>p.split('-')[0]))].sort().reverse();
 const available=()=>{const ps=tab==='rank'?rankPeriods:admin&&['admin','delivery'].includes(tab)?periods():personalPeriods;return ps.length?ps:['2027-1'];};
 const deadline=(p,day)=>{const [y,n]=p.split('-').map(Number);return `${y+(n===6?1:0)}-${String(n===6?1:n*2+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;};
@@ -93,6 +93,11 @@ const style=document.createElement('style');style.textContent=`#bonusDialog{widt
 #bonusDialog .brole-row{align-items:flex-end}
 #bonusDialog .brole-row label{display:grid;gap:5px;flex:1;min-width:0;color:#bfc0c9;font-size:13px}
 #bonusDialog .brole-row select{width:100%;min-width:0}
+#bonusDialog .bassigned-role{flex:1;min-width:0;display:grid;gap:4px;background:#1f2128;border:1px solid #444650;border-radius:8px;padding:10px 12px}
+#bonusDialog .bassigned-role strong{font-size:15px;line-height:1.4;color:#f7f7fa;white-space:normal;overflow-wrap:anywhere}
+#bonusDialog .bassigned-role small{font-size:11px;color:#bfc0c9}
+@media(max-width:550px){#bonusDialog .bassigned-role{flex:1 1 100%}}
+
 #bonusDialog .btip{font-size:13px;color:#bfc0c9;line-height:1.55;margin:10px 0}
 #bonusDialog .bscore-control select:disabled{opacity:.7;cursor:not-allowed}
 #bonusDialog .badminsum{top:0}
@@ -226,8 +231,8 @@ function taskRows(r,s=[],edit=false,{sharedLocked=false,legacy=false}={}){
   }).join('');
 }
 const empty=(msg,icon='📋')=>`<div class="bempty"><span>${icon}</span>${esc(msg)}</div>`;
-async function content(body){if(tab==='general'){body.innerHTML='<section class="btiersection" aria-label="Progi premiowe"><h3>Progi premiowe</h3><p>Wysokość premii za zdobyte punkty w okresie rozliczeniowym.</p><div class="btiergrid"><div class="btier gold"><span class="btiericon" aria-hidden="true">🏆</span><span class="btiername">Złoty</span><strong>200 zł</strong><span class="btierpoints">90–100 pkt</span></div><div class="btier silver"><span class="btiericon" aria-hidden="true">🥈</span><span class="btiername">Srebrny</span><strong>100 zł</strong><span class="btierpoints">od 75 do poniżej 90 pkt</span></div><div class="btier bronze"><span class="btiericon" aria-hidden="true">🥉</span><span class="btiername">Brązowy</span><strong>50 zł</strong><span class="btierpoints">od 50 do poniżej 75 pkt</span></div><div class="btier none"><span class="btiericon" aria-hidden="true">—</span><span class="btiername">Bez premii</span><strong>0 zł</strong><span class="btierpoints">poniżej 50 pkt</span></div></div></section><select id="br">'+opts(roles.map((r,i)=>[i,r]),role)+'</select><p class="btip">Każda rola ma 90 pkt za obowiązki oraz do 10 pkt wspólnego bonusu. W zwykłych kryteriach 0 pkt oznacza brak realizacji, maksymalna ocena oznacza regularne i rzetelne wykonywanie zadania, a oceny pośrednie odpowiadają stopniowi realizacji. Konflikty i bonus mają osobne zasady.</p>'+taskRows(role);$('br').onchange=e=>{role=+e.target.value;render();};return;}
-if(tab==='mine'||tab==='claim'){const s=await get('bonus_results',key());if(!s?.published){body.innerHTML=empty('Brak zatwierdzonej oceny w tym okresie.','📊');return;}if(tab==='mine'){body.innerHTML=`${stats(s.total)}<h3>Wyniki według kategorii</h3>${s.total<25?warning:''}${s.schemaVersion!==schemaVersion?'<p class="btip">Ocena według poprzednich zasad obowiązujących w momencie publikacji.</p>':''}${taskRows(s.role,s.scores,false,{legacy:s.schemaVersion!==schemaVersion})}`;return;}const claim=await get('bonus_claims',key()), delivery=await get('bonus_codes',key());if(delivery){body.innerHTML=`<h3>Twoja nagroda jest gotowa!</h3><p>${esc(claim?.reward)} · ${amount(s.total)} zł</p><pre style="white-space:pre-wrap">${esc(delivery.codes)}</pre><p>${esc(delivery.instructions)}</p><button id="copyCode">Kopiuj kody</button>`;$('copyCode').onclick=()=>navigator.clipboard.writeText(delivery.codes);return;}if(claim){body.textContent='Wybrano: '+claim.reward+' — oczekuje na przekazanie kodu.';return;}if(!amount(s.total)){body.textContent='Brak premii do odbioru.';return;}if(expired(period,15)){body.textContent='Termin wyboru nagrody minął. Skontaktuj się z administratorem w razie problemów.';return;}body.innerHTML=`${stats(s.total)}<h3>Wybierz swoją nagrodę</h3><div class="brewards">${(await catalog()).map((x,i)=>`<label class="breward"><span aria-hidden="true">${/steam/i.test(x)?'🎮':/pyszne/i.test(x)?'🍕':/empik/i.test(x)?'📚':/media/i.test(x)?'🎧':/sizeer/i.test(x)?'👟':/paysafe/i.test(x)?'💳':'🎁'}</span><strong>${esc(x)}</strong><input type="radio" name="breward" value="${esc(x)}" ${i===0?'checked':''}></label>`).join('')}</div><button class="primary" id="claim">Zgłoś odbiór</button>`;action('claim',()=>{if(expired(period,15))throw Error('Termin wyboru nagrody minął.');return put('bonus_claims',key(),{uid,period,reward:dialog.querySelector('input[name=breward]:checked').value});});return;}
+async function content(body){if(tab==='general'){if(generalRole===null)generalRole=window.MattModeratorRoles.own??0;body.innerHTML='<section class="btiersection" aria-label="Progi premiowe"><h3>Progi premiowe</h3><p>Wysokość premii za zdobyte punkty w okresie rozliczeniowym.</p><div class="btiergrid"><div class="btier gold"><span class="btiericon" aria-hidden="true">🏆</span><span class="btiername">Złoty</span><strong>200 zł</strong><span class="btierpoints">90–100 pkt</span></div><div class="btier silver"><span class="btiericon" aria-hidden="true">🥈</span><span class="btiername">Srebrny</span><strong>100 zł</strong><span class="btierpoints">od 75 do poniżej 90 pkt</span></div><div class="btier bronze"><span class="btiericon" aria-hidden="true">🥉</span><span class="btiername">Brązowy</span><strong>50 zł</strong><span class="btierpoints">od 50 do poniżej 75 pkt</span></div><div class="btier none"><span class="btiericon" aria-hidden="true">—</span><span class="btiername">Bez premii</span><strong>0 zł</strong><span class="btierpoints">poniżej 50 pkt</span></div></div></section><select id="br">'+opts(roles.map((r,i)=>[i,r]),generalRole)+'</select><p class="btip">Każda rola ma 90 pkt za obowiązki oraz do 10 pkt wspólnego bonusu. W zwykłych kryteriach 0 pkt oznacza brak realizacji, maksymalna ocena oznacza regularne i rzetelne wykonywanie zadania, a oceny pośrednie odpowiadają stopniowi realizacji. Konflikty i bonus mają osobne zasady.</p>'+taskRows(generalRole);$('br').onchange=e=>{generalRole=+e.target.value;render();};return;}
+if(tab==='mine'||tab==='claim'){const s=await get('bonus_results',key());if(!s?.published){body.innerHTML=empty('Brak zatwierdzonej oceny w tym okresie.','📊');return;}if(tab==='mine'){body.innerHTML=`${stats(s.total)}<p class="btip"><strong>Stanowisko w tym okresie: </strong>${esc(roles[s.role]||'Moderator')}</p><h3>Wyniki według kategorii</h3>${s.total<25?warning:''}${s.schemaVersion!==schemaVersion?'<p class="btip">Ocena według poprzednich zasad obowiązujących w momencie publikacji.</p>':''}${taskRows(s.role,s.scores,false,{legacy:s.schemaVersion!==schemaVersion})}`;return;}const claim=await get('bonus_claims',key()), delivery=await get('bonus_codes',key());if(delivery){body.innerHTML=`<h3>Twoja nagroda jest gotowa!</h3><p>${esc(claim?.reward)} · ${amount(s.total)} zł</p><pre style="white-space:pre-wrap">${esc(delivery.codes)}</pre><p>${esc(delivery.instructions)}</p><button id="copyCode">Kopiuj kody</button>`;$('copyCode').onclick=()=>navigator.clipboard.writeText(delivery.codes);return;}if(claim){body.textContent='Wybrano: '+claim.reward+' — oczekuje na przekazanie kodu.';return;}if(!amount(s.total)){body.textContent='Brak premii do odbioru.';return;}if(expired(period,15)){body.textContent='Termin wyboru nagrody minął. Skontaktuj się z administratorem w razie problemów.';return;}body.innerHTML=`${stats(s.total)}<h3>Wybierz swoją nagrodę</h3><div class="brewards">${(await catalog()).map((x,i)=>`<label class="breward"><span aria-hidden="true">${/steam/i.test(x)?'🎮':/pyszne/i.test(x)?'🍕':/empik/i.test(x)?'📚':/media/i.test(x)?'🎧':/sizeer/i.test(x)?'👟':/paysafe/i.test(x)?'💳':'🎁'}</span><strong>${esc(x)}</strong><input type="radio" name="breward" value="${esc(x)}" ${i===0?'checked':''}></label>`).join('')}</div><button class="primary" id="claim">Zgłoś odbiór</button>`;action('claim',()=>{if(expired(period,15))throw Error('Termin wyboru nagrody minął.');return put('bonus_claims',key(),{uid,period,reward:dialog.querySelector('input[name=breward]:checked').value});});return;}
 if(tab==='rank'){const rows=rankRows;const sums=new Map();for(const r of rows){if(scope==='period'&&r.period!==period||scope==='year'&&!r.period.startsWith(year+'-'))continue;const old=sums.get(r.uid)||{name:r.name,total:0,count:0};old.total+=r.total;old.count++;sums.set(r.uid,old);}body.innerHTML=''+[...sums.values()].sort((a,b)=>b.total-a.total).map((r,i)=>`<div class="brank"><span class="place">${["🥇","🥈","🥉"][i]||i+1}</span><div><strong>${esc(r.name)}</strong><small> · ${r.count} okresów</small>${meter(r.total,Math.max(1,...[...sums.values()].map(x=>x.total)))}</div><strong>${fmt(r.total)} pkt</strong></div>`).join('');if(!sums.size)body.insertAdjacentHTML('beforeend',empty('Brak zatwierdzonych wyników.','🏆'));return;}
 if(!admin)return;
 if(tab==='config'){body.innerHTML='<p>Jeden rodzaj nagrody w każdym wierszu.</p><textarea id="items" rows="9">'+esc((await catalog()).join('\n'))+'</textarea><button id="save" class="primary">Zapisz katalog</button>';action('save',()=>{const items=[...new Set($('items').value.split('\n').map(x=>x.trim()).filter(Boolean))];if(!items.length||items.length>50)throw Error('Wprowadź 1–50 nagród.');return put('bonus_config','rewards',{items});});return;}
@@ -262,11 +267,27 @@ if(tab==='admin'){
   const initialShared=shared||legacyShared;
   if(initialShared&&!validScore(sharedIndex,0,initialShared.points))throw Error('Nieprawidłowy wspólny bonus zapisany w tym okresie.');
   const sharedLocked=Boolean(initialShared?.locked);
-  role=s?.role??assignment?.role??0;
-  if(!Number.isInteger(role)||role<0||role>=roles.length)role=0;
-  const initial=tasks.map((t,i)=>i===sharedIndex?(initialShared?.points??0):s?.scores?.[i]??(i===conflictIndex?tasks[i][2][role]:0));
+  const validRole=window.MattModeratorRoles.valid;
+  const assignedRole=validRole(assignment?.role)?assignment.role:null;
+  const accountPicker=`<label>Moderator<select id="who">${opts(accounts.map(a=>[a.id,a.username||a.id]),target)}</select></label>`;
+  if(assignedRole===null&&!s?.published){
+    body.innerHTML=`<div class="brow brole-row">${accountPicker}</div><div class="bwarn"><strong>Moderator nie ma jeszcze wybranego stanowiska.</strong><p>Stanowisko musi zostać wybrane przy logowaniu lub nadane w Zarządzaniu kontami przed rozpoczęciem oceniania.</p></div>`;
+    $('who').onchange=e=>{selected=e.target.value;render();};return;
+  }
+  role=s?.published&&validRole(s.role)?s.role:assignedRole;
+  if(!validRole(role)){body.innerHTML=`<div class="brow brole-row">${accountPicker}</div><div class="bwarn">Nieprawidłowa rola zapisana w ocenie. Sprawdź stanowisko moderatora.</div>`;$('who').onchange=e=>{selected=e.target.value;render();};return;}
+  const draftRoleChanged=Boolean(s&&!s.published&&validRole(s.role)&&s.role!==role);
+  const initial=tasks.map((t,i)=>{
+    if(i===sharedIndex)return initialShared?.points??0;
+    const value=s?.scores?.[i];
+    if(value===undefined)return i===conflictIndex?t[2][role]:0;
+    if(!draftRoleChanged)return value;
+    if(i===conflictIndex)return validScore(i,s.role,value)?value/t[2][s.role]*t[2][role]:undefined;
+    return Number.isFinite(value)?Math.min(t[2][role],Math.max(0,value)):undefined;
+  });
   const oldDraft=s&&s.schemaVersion!==schemaVersion;
-  body.innerHTML=`<div class="brow brole-row"><label>Moderator<select id="who">${opts(accounts.map(a=>[a.id,a.username||a.id]),target)}</select></label><label>Rola punktacji<select id="br">${opts(roles.map((r,i)=>[i,r]),role)}</select></label></div>
+  body.innerHTML=`<div class="brow brole-row">${accountPicker}<div class="bassigned-role"><small>Stanowisko punktacji</small><strong>${esc(roles[role])}</strong><small>${s?.published?"Stanowisko z opublikowanej oceny":"Stanowisko przypisane do konta"}</small></div></div>
+    ${draftRoleChanged?'<div class="bwarn">Stanowisko szkicu uległo zmianie. Punkty zostały dopasowane do nowych limitów. Zweryfikuj wszystkie kryteria przed zapisaniem.</div>':''}
     ${s?.published&&s.total<25?'<div class="bwarn">Moderator nie osiągnął minimalnego progu aktywności (25%). Rozważ rozmowę lub weryfikację uprawnień.</div>':''}
     ${expired(period,5)?'<div class="bwarn">Termin wystawienia ocen minął. Zapis po terminie wymaga potwierdzenia administratora.</div>':''}
     ${oldDraft?'<div class="bwarn">Wczytano ocenę zapisaną według poprzedniej punktacji. Sprawdź dwa nowe kryteria Discorda, wpisz właściwą punktację za reakcję na konflikty i zweryfikuj wspólny bonus przed zapisaniem.</div>':''}
@@ -291,20 +312,6 @@ if(tab==='admin'){
     });
   }
   function bindScores(){body.querySelectorAll('[data-score]').forEach(el=>bindScoreField(el,sum,()=>role));}
-  $('br').onchange=e=>{
-    const oldRole=role,values=readValues();
-    role=+e.target.value;
-    const next=values.map((v,i)=>{
-      if(i===sharedIndex)return v;
-      if(i===conflictIndex)return validScore(i,oldRole,v)?v/tasks[i][2][oldRole]*tasks[i][2][role]:undefined;
-      return Number.isFinite(v)?Math.max(0,Math.min(v,tasks[i][2][role])):undefined;
-    });
-    const opened=new Set([...body.querySelectorAll('details[open]')].map(d=>d.dataset.category));
-    closeInfo();
-    $('btasks').innerHTML=taskRows(role,next,true,{sharedLocked});
-    body.querySelectorAll('details[data-category]').forEach(d=>d.open=opened.has(d.dataset.category));
-    bindScores();sum();
-  };
   bindScores();sum();
   const save=async published=>{
     if(claim)throw Error('Nagroda została już zgłoszona; ocena jest zablokowana.');
@@ -322,7 +329,8 @@ if(tab==='admin'){
     // Jedna transakcja dla bonusu okresu, oceny i rankingu. Chroni przed
     // równoczesną publikacją z inną wartością bonusu w drugiej karcie.
     await api.f.runTransaction(api.db,async tx=>{
-      const [currentShared,currentClaim,currentScore,...otherDrafts]=await Promise.all([tx.get(sharedRef),tx.get(claimRef),tx.get(scoreRef),...otherDraftRefs.map(r=>tx.get(r))]);
+      const [currentShared,currentClaim,currentScore,currentAssignment,...otherDrafts]=await Promise.all([tx.get(sharedRef),tx.get(claimRef),tx.get(scoreRef),tx.get(ref('bonus_assignments',target)),...otherDraftRefs.map(r=>tx.get(r))]);
+      if(!s?.published&&currentAssignment.data()?.role!==chosenRole)throw Error('Stanowisko moderatora zmieniło się w innym oknie. Otwórz ponownie ocenianie.');
       if(currentClaim.exists())throw Error('Nagroda została już zgłoszona; ocena jest zablokowana.');
       const latest=currentShared.data()||legacyShared;
       if(latest?.locked&&latest.points!==commonPoints)throw Error('Wspólny bonus został już zablokowany z inną wartością. Odśwież formularz.');
@@ -335,7 +343,6 @@ if(tab==='admin'){
         const updated=draft.scores.slice();updated[sharedIndex]=commonPoints;
         tx.set(otherDraftRefs[i],{...draft,scores:updated,total:updated.reduce((sum,n)=>sum+n,0)});
       });
-      tx.set(ref('bonus_assignments',target),{role:chosenRole});
       tx.set(scoreRef,result);
       if(published){
         tx.set(ref('bonus_rank',id),{uid:target,period:evaluationPeriod,total,name});

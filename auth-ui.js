@@ -726,6 +726,7 @@ async function mattOpenAccountManager() {
     return data;
   };
   let accounts = [];
+  let moderatorAssignments = new Map(), moderatorAssignmentsError = null;
   let catalog = [];
   let rawCatalog = [];
   const bundleDefinitions = [["Tworzenie i edycja eventów", ["events.create", "events.edit", "events.duplicate", "events.images.manage", "events.notes.manage"]], ["Publikacja i terminy eventów", ["events.publish", "events.schedule.manage", "events.autoarchive.manage"]], ["Podgląd eventów", ["events.preview.nonpublic", "events.preview.devices", "events.history.view"]], ["Zarządzanie plikami", ["downloads.create", "downloads.edit", "downloads.reorder", "downloads.notes.manage"]], ["Publikacja i podgląd plików", ["downloads.publish", "downloads.preview.nonpublic"]], ["Edycja zawartości podstron", ["page.text.edit", "page.images.manage", "page.callouts.manage", "page.layout.manage", "home.hero.manage"]], ["Nawigacja i linki", ["site.navigation.manage", "site.links.manage"]], ["Obsługa wniosków", ["cms.inbox.edit", "cms.inbox.notes", "cms.inbox.status", "cms.inbox.reply"]], ["Podgląd kont i aktywności", ["accounts.view", "accounts.sessions.view"]], ["Zarządzanie podglądem Discorda", ["discord.join.any", "discord.join.manage", "discord.join.messages.manage", "discord.join.members.manage", "discord.join.members.bulk"]], ["Zarządzanie streamerami", ["streamers.manage", "streamers.notes.manage", "streamers.publish", "streamers.preview.nonpublic", "streamers.bulk.manage"]], ["Zarządzanie moderacją", ["moderation.people.manage", "moderation.benefits.manage"]], ["Usuwanie treści moderacji", ["moderation.people.delete", "moderation.benefits.delete"]], ["Podgląd MATT LOBBY", ["lobby.view", "lobby.config.view", "lobby.conflicts.view"]], ["Konfiguracja MATT LOBBY", ["lobby.edit", "lobby.config.edit"]], ["Obsługa konfliktów", ["lobby.conflicts.create", "lobby.conflicts.edit"]], ["Podgląd historii i statystyk", ["cms.history.view", "cms.search", "statistics.view", "audit.view"]], ["Diagnostyka strony", ["cms.notifications.view", "cms.links.check", "cms.integrity.check"]], ["Narzędzia edycji CMS", ["cms.editlocks.view", "cms.forms.autosave", "cms.preview.mode"]], ["Usuwanie kopii zapasowych", ["backups.delete.manual", "backups.delete.automatic"]], ["Tworzenie kopii zapasowych", ["backups.manual.create", "backups.create"]], ["Przywracanie treści", ["cms.history.restore", "events.history.restore"]], ["Masowe operacje na treściach", ["events.bulk.manage", "downloads.bulk.manage"]], ["Usuwanie komend i regulaminów", ["commands.delete", "rules.delete", "contact.topics.delete"]], ["Zarządzanie komendami i regulaminami", ["commands.manage", "rules.manage", "contact.topics.manage"]], ["Przywracanie kopii zapasowych", ["backups.restore", "backups.import"]]];
@@ -749,6 +750,13 @@ async function mattOpenAccountManager() {
       const base = Array.isArray(account.permissions) ? account.permissions : [];
       return { ...account, permissions:[...new Set(base)] };
     });
+    if(isMainAdmin){
+      try{
+        if(!window.MattModeratorRoles)throw Error('Moduł stanowisk nie jest gotowy. Odśwież stronę.');
+        moderatorAssignments=await window.MattModeratorRoles.adminList();
+        moderatorAssignmentsError=null;
+      }catch(error){moderatorAssignmentsError=error?.message||'Nie udało się pobrać stanowisk.';}
+    }
     const mergedCatalog = new Map((catalogRes.data || []).map(item => [item.permission, { ...item }]));
     MATT_EXTRA_PERMISSION_CATALOG.forEach(item => {
       const existing = mergedCatalog.get(item.permission);
@@ -838,6 +846,7 @@ async function mattOpenAccountManager() {
             <span>
               <strong>${mattAccountEscape(a.username || 'Użytkownik')}${isSelf ? ' <em>TY</em>' : ''}</strong>
               <small>${a.must_complete_account === true ? 'Konto wymaga ustawienia/zmiany danych logowania' : mattAccountEscape(a.email || 'Brak e-maila')}</small>
+              ${isMainAdmin&&a.role==='moderator'?'<small data-ms-account-role style="color:#ff9ba2;white-space:normal">'+mattAccountEscape(moderatorAssignmentsError?'Stanowisko niedostępne':(window.MattModeratorRoles?.labels[moderatorAssignments.get(a.auth_user_id)]||'Oczekuje na wybór stanowiska'))+'</small>':''}
             </span>
             ${accountStatus(a)}
           </button>`;
@@ -855,12 +864,23 @@ async function mattOpenAccountManager() {
     bindSelected(selected);
   };
 
+  const renderModeratorSpecialty = account => {
+    if(!isMainAdmin||account.role!=='moderator')return '';
+    const mod=window.MattModeratorRoles;
+    if(moderatorAssignmentsError||!mod)return `<section class="ms-account"><h3>Stanowisko moderatora</h3><p>${mattAccountEscape(moderatorAssignmentsError||'Moduł stanowisk nie jest gotowy.')}</p><button class="account-secondary" type="button" data-ms-reload>Spróbuj ponownie</button></section>`;
+    const current=moderatorAssignments.get(account.auth_user_id);
+    return `<section class="ms-account"><h3>Stanowisko moderatora i punktacja PREMII</h3><p>Stanowisko ustala kryteria premiowe. Uprawnienia konta pozostają bez zmian. Zmiana dotyczy nowych ocen i szkiców; już opublikowane wyniki nie zmieniają roli.</p>
+      <div class="ms-account-fields"><select data-ms-role-select aria-label="Stanowisko moderatora"><option value="" ${!mod.valid(current)?'selected':''}>Do samodzielnego wyboru przy logowaniu</option>${mod.labels.map((name,i)=>`<option value="${i}" ${current===i?'selected':''}>${mattAccountEscape(name)}</option>`).join('')}</select><button class="account-primary" type="button" data-ms-save disabled>ZAPISZ STANOWISKO</button></div>
+      <div class="ms-points" data-ms-account-points>${mod.points(current)}</div><span class="ms-account-message" data-ms-account-status role="status"></span>
+    </section>`;
+  };
+
   const renderAccountEditor = account => {
     const tabs = `<div class="account-mode-tabs">
       <button type="button" class="${accountPermissionMode==='simple'?'active':''}" data-account-mode="simple">TRYB UPROSZCZONY</button>
       <button type="button" class="${accountPermissionMode==='advanced'?'active':''}" data-account-mode="advanced">TRYB ZAAWANSOWANY</button>
     </div>`;
-    return tabs + (accountPermissionMode === 'simple' ? renderSimpleAccess(account) : renderSelected(account));
+    return tabs + renderModeratorSpecialty(account) + (accountPermissionMode === 'simple' ? renderSimpleAccess(account) : renderSelected(account));
   };
 
   // Grupowanie według faktycznego katalogu (wbudowanego + Firebase), bez pomijania nowych uprawnień.
@@ -1046,6 +1066,31 @@ async function mattOpenAccountManager() {
 
   const bindSelected = account => {
     if (!account) return;
+
+    body.querySelector('[data-ms-reload]')?.addEventListener('click',()=>load().catch(e=>alert(e.message)));
+    const specialtySelect=body.querySelector('[data-ms-role-select]');
+    const specialtySave=body.querySelector('[data-ms-save]');
+    if(specialtySelect&&specialtySave&&isMainAdmin){
+      const mod=window.MattModeratorRoles,points=body.querySelector('[data-ms-account-points]'),message=body.querySelector('[data-ms-account-status]');
+      const read=()=>specialtySelect.value===''?null:Number(specialtySelect.value);
+      const sync=()=>{points.innerHTML=mod.points(read());specialtySave.disabled=read()===(moderatorAssignments.get(account.auth_user_id)??null);};
+      specialtySelect.addEventListener('change',()=>{message.textContent='';sync();});
+      specialtySave.addEventListener('click',async()=>{
+        const value=read();
+        if(value===null&&!confirm('Czy moderator ma ponownie sam wybrać stanowisko?'))return;
+        specialtySave.disabled=true;specialtySelect.disabled=true;message.textContent='Zapisywanie…';
+        try{
+          await mod.adminSet(account.auth_user_id,value);
+          moderatorAssignments.set(account.auth_user_id,value);
+          const row=[...body.querySelectorAll('[data-account-id]')].find(x=>x.dataset.accountId===account.auth_user_id);
+          const roleText=row?.querySelector('[data-ms-account-role]');
+          if(roleText)roleText.textContent=mod.valid(value)?mod.labels[value]:'Oczekuje na wybór stanowiska';
+          message.textContent='Stanowisko zapisane.';
+        }catch(e){message.textContent=e.message||'Nie udało się zapisać stanowiska.';}
+        finally{specialtySelect.disabled=false;sync();}
+      });
+    }
+
 
     body.querySelectorAll('[data-account-mode]').forEach(btn => btn.addEventListener('click', () => {
       accountPermissionMode = btn.dataset.accountMode;
