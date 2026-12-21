@@ -1,0 +1,152 @@
+/* MATT'S WORLD | Redesigned account access editor (only account manager). */
+#accountManagerModal {--ma-bg:#111216;--ma-panel:#18191f;--ma-border:#30323b;--ma-ink:#f4f4f7;--ma-muted:#a4a8b4;--ma-accent:#f52d3a;--ma-amber:#f2bf75;color:var(--ma-ink)}
+#accountManagerModal [hidden]{display:none!important}
+#accountManagerModal .account-manager-box{width:min(1550px,97vw)!important;max-width:97vw!important;height:min(94dvh,960px);max-height:94dvh!important;display:flex;flex-direction:column;overflow:hidden;border-radius:14px}
+#accountManagerModal .account-manager-head{padding:12px 18px;flex:none}
+#accountManagerModal .account-manager-head h2{font-size:21px}
+#accountManagerModal .account-manager-body{flex:1;min-height:0;max-height:none;overflow:hidden;padding:12px}
+#accountManagerModal .ma-grid{height:100%;grid-template-columns:minmax(230px,290px) minmax(0,1fr)!important;align-items:stretch;gap:12px!important}
+#accountManagerModal .ma-list-panel{align-self:stretch!important;display:flex;flex-direction:column;min-height:0;padding:12px!important;background:#15161a}
+#accountManagerModal .ma-list-panel .account-list{flex:1;align-content:start;max-height:none;overflow:auto;min-height:0;margin:10px 0}
+#accountManagerModal .ma-list-panel .account-panel-title{margin:0 0 10px}
+#accountManagerModal .ma-account-search{width:100%}
+#accountManagerModal .ma-list-panel .matt-account-main-tabs{margin:10px 0 0;display:block}
+#accountManagerModal .ma-list-panel .matt-account-main-tabs button{width:100%;padding:10px 8px;white-space:normal;font-size:11px;text-align:center;border-radius:8px}
+#accountManagerModal .ma-editor{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:15px 16px 0!important;scrollbar-gutter:stable;background:#101115}
+#accountManagerModal .ma-muted{font-size:12px;color:var(--ma-muted);font-weight:500;line-height:1.4}
+#accountManagerModal .ma-account-header{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:12px}
+#accountManagerModal .ma-account-identity{display:flex;align-items:center;min-width:0;gap:12px}
+#accountManagerModal .ma-account-identity img{width:42px;height:42px;object-fit:cover;border-radius:50%;border:1px solid #49414a;flex:none}
+#accountManagerModal .ma-account-identity div{min-width:0}
+#accountManagerModal .ma-account-identity h3{margin:0;font-size:20px;line-height:1.3;overflow-wrap:anywhere}
+#accountManagerModal .ma-account-identity span{font-size:12px;color:var(--ma-muted);overflow-wrap:anywhere}
+#accountManagerModal .ma-role-field{display:flex;align-items:center;gap:9px;min-width:0;flex-shrink:0}
+#accountManagerModal .ma-role-field label{font-size:12px;color:#c5c6ce}
+#accountManagerModal .ma-input{border:1px solid #3a3b44;background:#1a1b21;color:#f2f2f7;border-radius:8px;font:inherit;font-size:13px;padding:8px 11px;min-height:37px;box-shadow:none;outline:none}
+#accountManagerModal .ma-input::placeholder{color:#8e929e}
+#accountManagerModal .ma-input:focus-visible{border-color:var(--ma-accent);outline:2px solid #f52d3a44}
+#accountManagerModal .ma-specialty,#accountManagerModal .ma-account-security{border:1px solid var(--ma-border);border-radius:9px;background:#17181d;margin:0 0 12px}
+#accountManagerModal .ma-specialty summary,#accountManagerModal .ma-account-security summary{cursor:pointer;list-style:none;padding:10px 12px;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:650;color:#d4d5dd}
+#accountManagerModal .ma-specialty summary::-webkit-details-marker,#accountManagerModal .ma-account-security summary::-webkit-details-marker{display:none}
+#accountManagerModal .ma-specialty summary::after,#accountManagerModal .ma-account-security summary::after{content:'▾';color:#aaa;margin-left:auto}
+#accountManagerModal .ma-specialty[open] summary::after,#accountManagerModal .ma-account-security[open] summary::after{transform:rotate(180deg)}
+#accountManagerModal .ma-specialty summary strong{font-size:12px;color:#ff9da4;overflow-wrap:anywhere}
+#accountManagerModal .ma-specialty .ms-account{margin:0 9px 9px}
+#accountManagerModal .ma-specialty .ms-account-head h3{display:none}
+#accountManagerModal .ma-specialty .ms-account-head{justify-content:flex-end}
+#accountManagerModal .ma-mode-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;background:#1b1c22;border:1px solid #32343d;border-radius:10px}
+#accountManagerModal .ma-mode-tabs button{background:transparent;border:1px solid transparent;border-radius:7px;padding:9px 12px;color:#a6a8b3;cursor:pointer;font:inherit;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;gap:10px}
+#accountManagerModal .ma-mode-tabs button small{font-size:11px;font-weight:500}
+#accountManagerModal .ma-mode-tabs button.active{color:#fff;background:#352126;border-color:#a33440}
+#accountManagerModal .ma-access-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:17px 0 9px}
+#accountManagerModal .ma-access-head h4,#accountManagerModal .ma-category-head h4{font-size:17px;color:#fff;margin:0 0 3px}
+#accountManagerModal .ma-count-pill{flex:none;padding:6px 10px;border:1px solid #45404b;border-radius:8px;background:#202027;color:#e6e5ec;font-size:12px;font-weight:650;text-align:right;font-variant-numeric:tabular-nums}
+#accountManagerModal .ma-access-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px}
+#accountManagerModal .ma-access-tools button,#accountManagerModal .ma-category-head button,#accountManagerModal .ma-save-actions button:not(.account-primary),#accountManagerModal .ma-detail-btn{border:1px solid #393b45;border-radius:7px;padding:8px 10px;background:#202127;color:#e0e1e8;font:inherit;font-size:12px;font-weight:650;cursor:pointer;min-height:35px}
+#accountManagerModal .ma-access-tools button:hover:not(:disabled),#accountManagerModal .ma-category-head button:hover:not(:disabled),#accountManagerModal .ma-save-actions button:hover:not(:disabled),#accountManagerModal .ma-detail-btn:hover{border-color:var(--ma-accent);color:#fff}
+#accountManagerModal button:disabled{opacity:.42;cursor:not-allowed}
+#accountManagerModal .ma-copy{display:flex;align-items:center;gap:6px;margin-left:auto;max-width:100%;min-width:0}
+#accountManagerModal .ma-copy select{min-width:0;max-width:260px}
+#accountManagerModal .ma-module-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px}
+#accountManagerModal .ma-module{min-width:0;padding:12px 12px 9px;border:1px solid #353640;border-radius:10px;background:#191a20;transition:border-color .15s,background .15s}
+#accountManagerModal .ma-module[data-state="full"]{border-color:#a03a43;background:#21191e}
+#accountManagerModal .ma-module[data-state="partial"]{border-color:#705337}
+#accountManagerModal .ma-module-toggle{display:flex;align-items:flex-start;gap:9px;cursor:pointer;min-width:0}
+#accountManagerModal .ma-module-icon{display:grid;place-items:center;flex:none;width:31px;height:31px;background:#282831;color:#e0c3c6;border:1px solid #3e3a44;border-radius:8px;font-size:17px;font-weight:700}
+#accountManagerModal .ma-module-title{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+#accountManagerModal .ma-module-title strong{font-size:14px;line-height:1.35;color:#f4f4f7}
+#accountManagerModal .ma-module-title small{font-size:11px;color:#a8abb6;line-height:1.45}
+#accountManagerModal .ma-module-foot{display:flex;align-items:center;justify-content:space-between;gap:7px;margin-top:8px;font-size:11px;color:#b5b7c1}
+#accountManagerModal .ma-module[data-state=full] [data-area-state]{color:#ffabb1}
+#accountManagerModal .ma-module[data-state=partial] [data-area-state]{color:var(--ma-amber)}
+#accountManagerModal .ma-link{border:0;background:transparent;color:#e7a5aa;font:inherit;font-weight:700;font-size:11px;cursor:pointer;padding:5px 0;white-space:nowrap}
+#accountManagerModal .ma-link:hover{text-decoration:underline;color:white}
+#accountManagerModal .ma-progress{height:3px;border-radius:4px;background:#343640;overflow:hidden;margin-top:5px}
+#accountManagerModal .ma-progress i{height:100%;display:block;background:var(--ma-accent);border-radius:4px}
+#accountManagerModal .ma-module[data-state=partial] .ma-progress i{background:#e2a35a}
+#accountManagerModal .ma-switch{appearance:none;flex:none;margin:2px 0 0;width:36px;height:20px;border-radius:12px;background:#3a3b45;border:1px solid #555761;position:relative;cursor:pointer;transition:background .12s}
+#accountManagerModal .ma-switch::after{content:'';position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#c9cbd2;transition:transform .12s}
+#accountManagerModal .ma-switch:checked{background:#e82c39;border-color:#f04b56}
+#accountManagerModal .ma-switch:checked::after{transform:translateX(16px);background:#fff}
+#accountManagerModal .ma-switch:indeterminate{background:#92632a;border-color:#c39252}
+#accountManagerModal .ma-switch:indeterminate::after{transform:translateX(8px);background:#ffdeaa;border-radius:4px}
+#accountManagerModal .ma-switch:disabled{cursor:default;opacity:.65}
+#accountManagerModal :is(button,input,select,summary):focus-visible{outline:2px solid #ff777f;outline-offset:2px}
+#accountManagerModal .ma-area-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-bottom:10px}
+#accountManagerModal .ma-area-tab{border:1px solid #34353e;background:#191a20;border-radius:8px;min-width:0;display:flex;align-items:center;gap:7px;text-align:left;padding:9px;color:#b8bac5;cursor:pointer;font:inherit}
+#accountManagerModal .ma-area-tab>span:first-child{width:22px;flex:none;text-align:center;color:#c0a3ab;font-size:18px}
+#accountManagerModal .ma-area-tab>span:last-child{min-width:0;display:grid;gap:4px}
+#accountManagerModal .ma-area-tab strong{font-size:12px;line-height:1.25;color:#eeeff3;overflow-wrap:anywhere}
+#accountManagerModal .ma-area-tab small{font-size:10px;line-height:1.25;color:#9699a6}
+#accountManagerModal .ma-area-tab.active{background:#352026;border-color:#e44853;box-shadow:inset 0 -2px #e44853}
+#accountManagerModal .ma-area-tab.active small{color:#eaa0a7}
+#accountManagerModal .ma-area-tab:hover{border-color:#b45660}
+#accountManagerModal .ma-filter{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,auto);gap:8px;margin-bottom:13px}
+#accountManagerModal .ma-filter input,#accountManagerModal .ma-filter select{width:100%;min-width:0}
+#accountManagerModal .ma-category-head{display:flex;justify-content:space-between;align-items:center;gap:9px;margin:0 0 9px}
+#accountManagerModal .ma-category-head h4{font-size:15px}
+#accountManagerModal .ma-category-head>div:last-child{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#accountManagerModal .ma-packages{display:grid;gap:7px;margin-bottom:13px}
+#accountManagerModal .ma-package{border:1px solid #33353e;border-radius:9px;background:#17181d;min-width:0}
+#accountManagerModal .ma-package[data-state=full]{border-color:#84343c}
+#accountManagerModal .ma-package[data-state=partial]{border-color:#705337}
+#accountManagerModal .ma-package-line{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px}
+#accountManagerModal .ma-package-toggle{min-width:0;flex:1;display:flex;align-items:center;gap:11px;cursor:pointer}
+#accountManagerModal .ma-package-toggle>span{display:grid;min-width:0;gap:3px}
+#accountManagerModal .ma-package-toggle strong{color:#eee;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+#accountManagerModal .ma-package-toggle small{font-size:11px;color:#a9acb8;line-height:1.4}
+#accountManagerModal .ma-sensitive{display:inline-flex;font-size:9px;line-height:1.2;color:#ffc58c;background:#3e2a1e;border:1px solid #74543a;border-radius:5px;font-weight:600;padding:2px 5px;margin-left:7px;vertical-align:1px}
+#accountManagerModal .ma-detail-btn{display:flex;align-items:center;gap:7px;flex:none;font-size:11px;min-height:31px;padding:6px 8px}
+#accountManagerModal .ma-package-items{border-top:1px solid #343640;padding:4px 11px 6px;margin-top:0;background:#121318;border-radius:0 0 9px 9px}
+#accountManagerModal .ma-permission{display:flex;align-items:flex-start;gap:9px;padding:9px 2px;border-bottom:1px solid #282a32;cursor:pointer}
+#accountManagerModal .ma-permission:last-child{border-bottom:0}
+#accountManagerModal .ma-permission input{margin:2px 0 0;accent-color:var(--ma-accent);width:15px;height:15px;flex:none}
+#accountManagerModal .ma-permission>span:nth-child(2){flex:1;min-width:0;display:grid;gap:4px;line-height:1.4}
+#accountManagerModal .ma-permission strong{font-size:12px;color:#e9e9ee}
+#accountManagerModal .ma-permission small{font-size:11px;color:#a8abb5}
+#accountManagerModal .ma-legacy,#accountManagerModal .ma-locked,#accountManagerModal .ma-empty{border:1px solid #4a4140;padding:9px 11px;border-radius:7px;background:#211c1c;font-size:12px;color:#d8b8b2;margin:8px 0}
+#accountManagerModal .ma-account-security{margin-top:7px}
+#accountManagerModal .ma-account-security .account-security-card{margin:0 9px 9px}
+#accountManagerModal .ma-savebar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#101115;border-top:1px solid #383a43;padding:12px 0;margin-top:9px;box-shadow:0 -8px 15px #101115cf}
+#accountManagerModal .ma-save-info{min-width:0}
+#accountManagerModal .ma-save-info strong{font-size:12px;color:#a9b5b0}
+#accountManagerModal .ma-save-info strong.dirty,#accountManagerModal .ma-draft-dot{color:var(--ma-amber)}
+#accountManagerModal .ma-save-info .account-message{margin:3px 0 0;font-size:11px;min-height:0;color:#e2dadd;overflow-wrap:anywhere}
+#accountManagerModal .ma-save-info .account-message:empty{display:none}
+#accountManagerModal .ma-save-actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:7px}
+#accountManagerModal .ma-save-actions .account-primary{font-size:13px;padding:11px 14px;min-height:39px}
+@media(min-width:1450px){#accountManagerModal .ma-module-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1100px){
+ #accountManagerModal .ma-grid{grid-template-columns:235px minmax(0,1fr)!important}
+ #accountManagerModal .ma-area-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #accountManagerModal .ma-copy{margin-left:0}
+}
+@media(max-width:760px){
+ #accountManagerModal .account-manager-box{width:100%!important;max-width:100%!important;height:calc(100dvh - 12px);max-height:calc(100dvh - 12px)!important}
+ #accountManagerModal .account-manager-body{overflow:auto;padding:8px}
+ #accountManagerModal .ma-grid{height:auto;grid-template-columns:minmax(0,1fr)!important;gap:8px!important}
+ #accountManagerModal .ma-list-panel .account-list{max-height:180px;flex:initial}
+ #accountManagerModal .ma-editor{overflow:visible;padding:10px!important;scrollbar-gutter:auto}
+ #accountManagerModal .ma-account-header{align-items:flex-start;flex-wrap:wrap;gap:8px}
+ #accountManagerModal .ma-role-field{width:100%;justify-content:space-between}
+ #accountManagerModal .ma-role-field select{flex:1}
+ #accountManagerModal .ma-mode-tabs button{flex-direction:column;gap:2px}
+ #accountManagerModal .ma-access-head{flex-wrap:wrap}
+ #accountManagerModal .ma-count-pill{font-size:11px}
+ #accountManagerModal .ma-module-grid{grid-template-columns:minmax(0,1fr)}
+ #accountManagerModal .ma-savebar{flex-wrap:wrap;padding:9px 0 4px;bottom:-1px}
+ #accountManagerModal .ma-save-actions{justify-content:stretch;flex:1}
+ #accountManagerModal .ma-save-actions button{flex:1;min-width:0}
+ #accountManagerModal .ma-filter{grid-template-columns:minmax(0,1fr)}
+ #accountManagerModal .ma-category-head{align-items:start;flex-wrap:wrap}
+ #accountManagerModal .ma-package-line{gap:6px;padding:9px 8px}
+ #accountManagerModal .ma-package-toggle{gap:8px}
+ #accountManagerModal .ma-detail-btn{font-size:10px;padding:5px 6px;gap:3px}
+}
+@media(prefers-reduced-motion:reduce){#accountManagerModal *{transition:none!important}}
+#accountManagerModal .account-manager-body:has(.account-create-card){overflow:auto!important}
+/* The specialty module loads its own style at runtime. Keep the redesigned
+   scroll container in charge without affecting the specialty dialog itself. */
+@media(min-width:761px){#accountManagerModal .account-manager-body{overflow:hidden!important;padding:12px!important}}
+@media(max-width:760px){#accountManagerModal .account-manager-body{overflow:auto!important;padding:8px!important}}
+#accountManagerModal .account-manager-body:has(.account-create-card){overflow:auto!important}
