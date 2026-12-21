@@ -11,7 +11,40 @@ const ready=Promise.all([
 ]).then(([a,u,f,st])=>{const app=a.initializeApp(firebaseConfig);auth=u.getAuth(app);db=f.initializeFirestore(app,{experimentalForceLongPolling:true});sdk={u,f,st,storage:st.getStorage(app)};return new Promise(resolve=>u.onAuthStateChanged(auth,()=>resolve()));});
 const fail=(message)=>({data:null,error:{message,code:'firebase-operation-unavailable'}});
 const collectionMap={matt_permission_catalog:'matt_permission_catalog',profiles:'profiles',cms_data:'cms_data',events:'events',rewards:'rewards',matt_lobby_game_config:'matt_lobby_game_config',matt_contact_submissions:'matt_contact_submissions',matt_user_permissions:'legacy_user_permissions',matt_lobby_conflicts:'matt_lobby_conflicts'};
-const docId=(table,row)=>String(table==='cms_data'?row.key:table==='matt_lobby_game_config'?row.game:row.id||'');
+// The logical CMS key stays unchanged in the document data. Only its Firestore ID
+// is escaped, because '/' would be treated as an extra path segment.
+const cmsDocumentId=key=>String(key).replace(/%/g,'%25').replace(/\//g,'%2F');
+const documentId=(table,key)=>table==='cms_data'?cmsDocumentId(key):String(key);
+const docId=(table,row)=>documentId(table,table==='cms_data'?row.key:table==='matt_lobby_game_config'?row.game:row.id||'');
+const mainCmsAdmin=()=>auth?.currentUser?.uid==='6UYgp0Lj7NMDRbIK3UBr40oNRLq2';
+const legacyCmsQuery=(f,col,key)=>f.query(col,f.where('key','==',String(key)));
+function preferredCmsDocs(docs){
+ const best=new Map();
+ for(const snap of docs){
+  const row=snap.data(),key=String(row?.key??snap.id),old=best.get(key);
+  if(!old||snap.id===cmsDocumentId(key)||(old.id!==cmsDocumentId(key)&&String(row?.updated_at||'')>String(old.data()?.updated_at||'')))best.set(key,snap);
+ }
+ return [...best.values()];
+}
+async function readKeyDocument(f,table,key){
+ const ref=f.doc(db,table,documentId(table,key));
+ const snap=await f.getDoc(ref);
+ if(snap.exists()||table!=='cms_data'||!mainCmsAdmin()||!String(key).includes('/'))return snap;
+ // Older imported documents can have a noncanonical ID. Only the main admin
+ // may query the collection, and the canonical document always takes precedence.
+ const legacy=await f.getDocs(legacyCmsQuery(f,f.collection(db,table),key));
+ return preferredCmsDocs(legacy.docs)[0]||snap;
+}
+async function deleteKeyDocument(f,table,key){
+ const ref=f.doc(db,table,documentId(table,key));
+ if(table==='cms_data'&&mainCmsAdmin()&&String(key).includes('/')){
+  const old=await f.getDocs(legacyCmsQuery(f,f.collection(db,table),key));
+  const batch=f.writeBatch(db);
+  batch.delete(ref);
+  for(const snap of old.docs)if(snap.id!==ref.id)batch.delete(snap.ref);
+  await batch.commit();
+ }else await f.deleteDoc(ref);
+}
 const date=(v)=>v?.toDate?.()?.toISOString?.()||v;
 const normalize=(d)=>Object.fromEntries(Object.entries(d||{}).map(([k,v])=>[k,date(v)]));
 class Query {
@@ -36,8 +69,8 @@ class Query {
    // Prefer document lookup for key-based CMS and game configuration, minimizing reads.
    const idField=this.table==='cms_data'?'key':this.table==='matt_lobby_game_config'?'game':'id';
    const key=this.filters.length===1&&this.filters[0][0]===idField&&this.filters[0][1]==='=='?this.filters[0][2]:null;
-   if(key!==null){const one=await f.getDoc(f.doc(db,table,String(key)));rows=one.exists()?[{...normalize(one.data()),[idField]:String(key),id:one.id}]:[];}
-   else {snap=await f.getDocs(f.query(col,...constraints));rows=snap.docs.map(x=>({...normalize(x.data()),[idField]:x.data()?.[idField]??x.id,id:x.data()?.id??x.id}));}
+   if(key!==null){const one=await readKeyDocument(f,table,key);rows=one.exists()?[{...normalize(one.data()),[idField]:String(key),id:one.id}]:[];}
+   else {snap=await f.getDocs(f.query(col,...constraints));rows=(table==='cms_data'?preferredCmsDocs(snap.docs):snap.docs).map(x=>({...normalize(x.data()),[idField]:x.data()?.[idField]??x.id,id:x.data()?.id??x.id}));}
    if(this.opts.head)return {data:null,count:rows.length,error:null};
    if(this.fields&&this.fields!=='*'){const keys=this.fields.split(',').map(x=>x.trim());rows=rows.map(r=>Object.fromEntries(keys.filter(k=>k in r).map(k=>[k,r[k]])));}
    return {data:this.singleMode?rows[0]||null:rows,error:this.singleMode==='single'&&!rows.length?{message:'Nie znaleziono dokumentu'}:null,count:rows.length};
@@ -52,9 +85,9 @@ class Query {
  if(!this.filters.length)return fail('Odmowa zapisu bez filtra identyfikatora.');
  const [field,op,id]=this.filters[0];const idField=this.table==='cms_data'?'key':this.table==='matt_lobby_game_config'?'game':'id';
  if(field!==idField||op!=='==')return fail('Edycja wymaga jednoznacznego identyfikatora.');
- const ref=f.doc(db,table,String(id));
+ const ref=f.doc(db,table,documentId(table,id));
  if(this.operation==='update')await f.updateDoc(ref,this.payload);
- if(this.operation==='delete')await f.deleteDoc(ref);
+ if(this.operation==='delete')await deleteKeyDocument(f,table,id);
  return {data:null,error:null};
  }catch(e){return fail(e.message||String(e));}}
 }
@@ -107,7 +140,7 @@ const rpc=async(name,args={})=>{await ready;
   const key=String(args.p_key||'');
   if(!key || !args.p_data || typeof args.p_data!=='object')return fail('Nieprawidłowe dane CMS.');
   try{
-    await sdk.f.setDoc(sdk.f.doc(db,'cms_data',key),{
+    await sdk.f.setDoc(sdk.f.doc(db,'cms_data',cmsDocumentId(key)),{
       key,data:args.p_data,updated_at:new Date().toISOString()
     });
     return {data:null,error:null};
@@ -128,7 +161,7 @@ const unsupported=(what)=>({data:null,error:{message:`${what} wymaga osobnej mig
 async function readCmsFromServer(key) {
   try {
     await ready;
-    const snap = await sdk.f.getDocFromServer(sdk.f.doc(db, 'cms_data', String(key)));
+    const snap = await sdk.f.getDocFromServer(sdk.f.doc(db, 'cms_data', cmsDocumentId(key)));
     return {data: snap.exists() ? normalize(snap.data()) : null, error: null};
   } catch (e) {
     return fail(e.message || String(e));

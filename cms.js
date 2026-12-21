@@ -1,5 +1,15 @@
 (() => {
   const cache = new Map();
+  // Keep old published VIP overrides in sync with the requested wording.
+  const VIP_TEXT_OLD = 'Jesteś aktywnym subkrybentem lub inaczej finansujesz kanał.';
+  const VIP_TEXT_NEW = 'Jesteś aktywnym subskrybentem lub wspierasz nas w inny sposób, przekazując Bitsy, donate’y lub boostując nasz serwer Discord.';
+  function cacheData(key,data) {
+    if (/^page:(viewer\/vip|vip(?:\/how-to|\/benefits)?)$/.test(key) && data && typeof data === 'object' && !Array.isArray(data)) {
+      data = Object.fromEntries(Object.entries(data).map(([id,value]) => [id, typeof value === 'string' ? value.replaceAll(VIP_TEXT_OLD,VIP_TEXT_NEW) : value]));
+    }
+    cache.set(key,data);
+    return data;
+  }
   let loadError = null;
   const deniedUntil = new Map();
   const isDenied = error => /missing or insufficient permissions|permission-denied/i.test(String(error?.message || error || ''));
@@ -40,14 +50,14 @@
 
   // Odczyt pełnej kolekcji tylko dla administratora. Pozostałe sesje
   // odczytują pojedyncze publiczne dokumenty, bez ujawniania danych kont.
-  const PUBLIC_CMS_KEYS = ['navigation','site_links','home_hero_image','commands','contact_topics','discord_channels','discord_join_preview','discord_join_bubbles','downloads_config','streamers','moderators','moderator_benefits','page_layout','reward_graphics','site_maintenance'];
+  const PUBLIC_CMS_KEYS = ['navigation','site_links','home_hero_image','commands','contact_topics','discord_channels','discord_join_preview','discord_join_bubbles','downloads_config','streamers','moderators','moderator_benefits','page_layout','page_layout:__global','reward_graphics','site_maintenance'];
   const STAFF_CMS_KEYS = ['event_workflow'];
   async function loadVisibleKeys() {
     const role = window.currentUserRole || 'guest';
     if (role === 'admin') {
       const {data,error}=await firebaseClient.from('cms_data').select('key,data');
       if(error) throw error;
-      (data||[]).forEach(row=>cache.set(row.key,row.data));
+      (data||[]).forEach(row=>cacheData(row.key,row.data));
       return;
     }
     const keys = role === 'moderator' ? [...PUBLIC_CMS_KEYS,...STAFF_CMS_KEYS] : PUBLIC_CMS_KEYS;
@@ -55,7 +65,7 @@
       if ((deniedUntil.get(key)||0)>Date.now()) return;
       const {data,error}=await firebaseClient.from('cms_data').select('key,data').eq('key',key).maybeSingle();
       if(error) { warnOnce(key,error); return; }
-      if(data) cache.set(key,data.data);
+      if(data) cacheData(key,data.data); else cache.delete(key);
     }));
   }
   async function loadAll() {
@@ -68,7 +78,12 @@
   window.addEventListener('matt-auth-change', event => {
     deniedUntil.clear();
     if (event?.detail?.role && event.detail.role !== 'guest') {
-      refreshAll().then(ok => { if(ok) { const route=window.MattCMS?.routeKey?.(window.MattRoute.hash)||'home'; window.MattCMS?.applyRoute?.(route); } });
+      refreshAll().then(async ok => {
+        if (!ok) return;
+        const route = routeKey(String(window.MattRoute?.hash || '').split('?')[0]);
+        await loadRoute(route);
+        if (route === routeKey(String(window.MattRoute?.hash || '').split('?')[0])) window.MattCMS?.applyRoute?.(route);
+      });
     }
   });
 
@@ -82,12 +97,26 @@
       const { data, error } = await firebaseClient.from('cms_data').select('key,data').eq('key', key).maybeSingle();
       if (error) throw error;
       deniedUntil.delete(key);
-      if (data) cache.set(key, data.data); else cache.delete(key);
-      return data?.data ?? null;
+      if (data) return cacheData(key,data.data);
+      cache.delete(key);
+      return null;
     } catch (error) {
       warnOnce(key, error);
       return get(key, null);
     }
+  }
+
+  // A page is stored in separate, public published documents. Do not list
+  // the CMS collection on viewer accounts. Load only the requested page.
+  async function loadRoute(path) {
+    const route = routeKey(String(path || '').split('?')[0]);
+    const prefixes = ['page','page_images','page_callouts','page_custom_callouts','page_decor_graphics','page_banner','page_layout','studio_blocks','studio_hidden_tiles'];
+    if (route.startsWith('rules/')) prefixes.push('rules');
+    if (route === 'viewer/rewards') prefixes.push('reward_graphics');
+    if (window.mattHasPermission?.('page.text.edit')) prefixes.push('studio45_history');
+    // Fetch on navigation so changes published from another device are visible.
+    const keys = prefixes.map(prefix => prefix + ':' + route);
+    await Promise.all(keys.map(key => refreshKey(key)));
   }
 
   async function refreshAll() {
@@ -157,7 +186,7 @@
     // Verify persisted data instead of reporting success based only on a write acknowledgement.
     const {data:stored,error:readError}=await firebaseClient.readCmsFromServer(key);
     if(readError || !stored || JSON.stringify(canonical(stored.data))!==JSON.stringify(canonical(data))) throw new Error('Zapis nie został potwierdzony przez ponowny odczyt Firestore. '+(readError?.message||''));
-    cache.set(key, stored.data);
+    cacheData(key, stored.data);
     return data;
   }
 
@@ -1365,7 +1394,7 @@
   }
 
   window.MattCMS = {
-    ready, get, refreshKey, refreshAll, save, remove, createBackup, createManualBackup, listBackups, getBackup, deleteBackup, restoreBackup, restoreSnapshot,
+    ready, get, refreshKey, refreshAll, loadRoute, save, remove, createBackup, createManualBackup, listBackups, getBackup, deleteBackup, restoreBackup, restoreSnapshot,
     routeKey, escape: escapeHtml, sanitizeHtml, baseHtml,
     applyRoute, applyGlobal, applyStructured, applyTextOverrides, applyHiddenTiles, decorateEditable, editableElements,
     layoutElements, layoutParentKey, layoutElementLabel, layoutElementZone, applyPageLayout,

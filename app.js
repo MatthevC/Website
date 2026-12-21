@@ -1089,9 +1089,9 @@ function vipPage() {
             <h2 id="vip-get-section">JAK ZOSTAĆ VIPEM?</h2>
             <p>Aby otrzymać VIP-a, wystarczy że:</p>
             <ul>
-              <li>Będziesz często wpadać na transmisje.</li>
-              <li>Będziesz aktywny na chacie.</li>
+              <li>Będziesz często wpadać na transmisje oraz będziesz aktywny na czacie.</li>
               <li>Chętnie zagrasz wraz z Mattem w jednym lobby.</li>
+              <li>Jesteś aktywnym subskrybentem lub wspierasz nas w inny sposób, przekazując Bitsy, donate’y lub boostując nasz serwer Discord.</li>
               <li>Będziesz uczestniczyć w różnych eventach, np. CROSSOWE 2vs8.</li>
               <li>Będziesz aktywny na Discordzie MATT'S WORLD.</li>
               <li>Chętnie grasz z osobami w naszym community i nie jesteś osobą konfliktową.</li>
@@ -3760,6 +3760,9 @@ async function render() {
   if (path === "viewer/rewards") window.prefetchFirebaseRewards?.();
 
   if (window.MattCMS?.ready) await window.MattCMS.ready;
+  if (renderToken !== __mattRenderToken) return;
+  await window.MattCMS?.loadRoute?.(path || 'home');
+  if (renderToken !== __mattRenderToken) return;
   const maintenance = window.MattCMS?.get('site_maintenance', null);
   const staffBypass = window.currentUserRole === 'admin' || window.currentUserRole === 'moderator';
   const maintenanceSection = (() => {
