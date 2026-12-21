@@ -1,3 +1,4 @@
+const MATT_OWNER_UID = '6UYgp0Lj7NMDRbIK3UBr40oNRLq2';
 const MATT_DEFAULT_AVATAR = "assets/pictures/social/default-avatar.svg";
 
 // Dodatkowe, bardziej szczegółowe uprawnienia. Są scalane z katalogiem Firebase,
@@ -271,7 +272,7 @@ async function mattLoadAccessState() {
   try {
     const { data, error } = await firebaseClient.rpc("matt_get_my_access");
     if (error) throw error;
-    const role = String(data?.role || "user").toLowerCase();
+    const role = window.currentUserIsOwner ? "admin" : String(data?.role || "user").toLowerCase();
     let permissions = Array.isArray(data?.permissions) ? [...data.permissions] : [];
     if (role === "moderator") {
       // Wszystkie uprawnienia są zapisane bezpośrednio w profilu Firebase.
@@ -283,7 +284,7 @@ async function mattLoadAccessState() {
     return { role, permissions, isAdmin: role === "admin" };
   } catch (error) {
     console.warn("Nie udało się pobrać uprawnień użytkownika:", error?.message || error);
-    const role = String(window.currentUserProfile?.role || "user").toLowerCase();
+    const role = window.currentUserIsOwner ? "admin" : String(window.currentUserProfile?.role || "user").toLowerCase();
     window.currentUserRole = role;
     window.currentUserPermissions = [];
     window.currentUserIsAdmin = role === "admin";
@@ -305,6 +306,8 @@ async function mattGetAccountSecurityState() {
 
 async function mattEnforceAccountSecurity(session, profile = null) {
   if (!session?.user?.id) return true;
+  if(session.user.id===MATT_OWNER_UID)return true;
+  if(profile?.account_admin_blocked_at){await firebaseClient.auth.signOut();alert("Konto jest zablokowane.");location.reload();return false;}
   const state = await mattGetAccountSecurityState();
   const block = state.blocks?.[session.user.id];
   if (block?.blocked === true) {
@@ -532,13 +535,15 @@ function mattSetHeaderUser(profile) {
 
   if (!profile) {
     name.textContent = "LOGIN";
+    name.title = "";
     avatar.src = MATT_DEFAULT_AVATAR;
     avatar.hidden = true;
     open.classList.remove("logged");
     return;
   }
 
-  name.textContent = profile.username || "UŻYTKOWNIK";
+  name.textContent = (window.currentUserIsOwner ? "👑 " : "") + (profile.username || "UŻYTKOWNIK");
+  name.title = window.currentUserIsOwner ? "Właściciel MATT’S WORLD" : "";
   avatar.src = profile.avatar_url || mattDefaultMonkey(profile?.id || profile?.auth_user_id);
   avatar.hidden = false;
   avatar.onerror = () => {
@@ -565,6 +570,7 @@ async function mattLoadUserHeader() {
   if (!open) return;
 
   const { data: { session } } = await firebaseClient.auth.getSession();
+  window.currentUserIsOwner = session?.user?.id === MATT_OWNER_UID;
   if (!session) {
     window.currentUserIsAdmin = false;
     window.currentUserRole = "guest";
@@ -796,8 +802,8 @@ async function mattOpenAccountManager() {
   const body = modal.querySelector("[data-account-body]");
   if (!body) return;
 
-  const isMainAdmin = viewerUserId === '6UYgp0Lj7NMDRbIK3UBr40oNRLq2' && viewerIsAdmin;
-  const accountNav = () => isMainAdmin?`<nav class="account-mode-tabs matt-account-main-tabs" aria-label="Zarządzanie kontami"><button type="button" data-go-central-trash>♲ PRZEJDŹ DO KOSZA W CENTRUM MODERACJI</button></nav>`:'';
+  const isMainAdmin = viewerUserId === MATT_OWNER_UID && viewerIsAdmin;
+  const accountNav = () => viewerIsAdmin?`<nav class="account-mode-tabs matt-account-main-tabs" aria-label="Zarządzanie kontami"><button type="button" data-go-central-trash>♲ PRZEJDŹ DO KOSZA W CENTRUM MODERACJI</button></nav>`:'';
   const bindNav = () => body.querySelector('[data-go-central-trash]')?.addEventListener('click',()=>{
     if(!window.MattSuite?.openTrash){alert('Moduł Centrum Moderacji nie jest jeszcze gotowy. Odśwież stronę.');return;}
     if(modal.__mattCanClose && !modal.__mattCanClose())return;modal.classList.remove('active');window.MattSuite.openTrash('account');
@@ -823,7 +829,7 @@ async function mattOpenAccountManager() {
   let saving = false;
   const drafts = new Map();
   const expandedPacks = new Set();
-  const roleOf = account => String(account?.role || 'user').toLowerCase();
+  const roleOf = account => account?.auth_user_id===MATT_OWNER_UID?'admin':String(account?.role || 'user').toLowerCase();
   const draftFor = account => {
     if(!drafts.has(account.auth_user_id)) drafts.set(account.auth_user_id,{
       role:roleOf(account), permissions:new Set(roleOf(account)==='moderator'?(account.permissions||[]):[])
@@ -842,8 +848,9 @@ async function mattOpenAccountManager() {
   const permsFor = account => {
     const isSelf=account.auth_user_id===viewerUserId;
     const targetIsAdmin=roleOf(account)==='admin';
-    const allowed=!isSelf&&account.auth_user_id!=='6UYgp0Lj7NMDRbIK3UBr40oNRLq2'&&(viewerIsAdmin||!targetIsAdmin);
-    return {isSelf,canChangeRole:allowed&&canAccount('accounts.role.change'),canChangePermissions:allowed&&canAccount('accounts.permissions.change'),canResetPassword:allowed&&canAccount('accounts.password.reset'),canChangeEmail:allowed&&canAccount('accounts.email.change'),canDeleteAccount:isMainAdmin&&!isSelf&&account.auth_user_id!=='6UYgp0Lj7NMDRbIK3UBr40oNRLq2'};
+    const isOwner=account.auth_user_id===MATT_OWNER_UID;
+    const allowed=viewerIsAdmin&&!isSelf&&!isOwner&&(isMainAdmin||!targetIsAdmin);
+    return {isSelf,isOwner,targetIsAdmin,allowed,canChangeRole:allowed&&canAccount('accounts.role.change'),canChangePermissions:allowed&&canAccount('accounts.permissions.change'),canResetPassword:allowed&&canAccount('accounts.password.reset'),canChangeEmail:allowed&&canAccount('accounts.email.change'),canDeleteAccount:allowed&&canAccount('accounts.delete'),canBlock:allowed&&canAccount('accounts.block'),canRevoke:allowed&&canAccount('accounts.sessions.revoke')};
   };
   const textEscape=mattAccountEscape;
   const normalizeSearch = value => String(value||'').toLocaleLowerCase('pl').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ł/g,'l');
@@ -867,7 +874,7 @@ async function mattOpenAccountManager() {
       const base = Array.isArray(account.permissions) ? account.permissions : [];
       return { ...account, permissions:[...new Set(base)] };
     });
-    if(isMainAdmin){
+    if(viewerIsAdmin){
       try{
         if(!window.MattModeratorRoles)throw Error('Moduł stanowisk nie jest gotowy. Odśwież stronę.');
         moderatorAssignments=await window.MattModeratorRoles.adminList();
@@ -893,8 +900,10 @@ async function mattOpenAccountManager() {
   };
 
   const accountStatus = (account, compact=false) => {
+    if(account.auth_user_id===MATT_OWNER_UID)return '<span class="account-badge ma-owner-badge" title="Konto właściciela jest chronione">👑 WŁAŚCICIEL</span>';
+    if(roleOf(account)==='admin')return '<span class="account-badge admin">ADMIN'+(account.account_admin_blocked_at?' · ZABLOKOWANE':account.must_complete_account===true?' · Konfiguracja':'')+'</span>';
+    if(account.account_admin_blocked_at)return '<span class="account-badge pending">ZABLOKOWANE</span>';
     if(account.must_complete_account===true)return '<span class="account-badge pending">Konfiguracja</span>';
-    if(roleOf(account)==='admin')return '<span class="account-badge admin">ADMIN</span>';
     if(roleOf(account)==='moderator'){
       const stats=packageStats(catalog,new Set(account.permissions||[]));
       return '<span class="account-badge moderator" title="'+stats.full+' pełnych, '+stats.partial+' częściowych pakietów">'+stats.full+'/'+stats.total+' pak.'+(stats.partial?' · '+stats.partial+' częściowo':'')+'</span>';
@@ -919,11 +928,11 @@ async function mattOpenAccountManager() {
           const isSelf=a.auth_user_id===viewerUserId, assignment=moderatorAssignments.get(a.auth_user_id);
           const emailLabel=a.must_complete_account===true?'Konto tymczasowe':a.email||'Brak e-maila';
           const search=normalizeSearch([a.username,emailLabel,roleOf(a),specialtyName(assignment,true)].join(' '));
-          return `<button type="button" class="account-row ${selectedId===a.auth_user_id?'active':''}" aria-pressed="${selectedId===a.auth_user_id}" data-account-id="${textEscape(a.auth_user_id)}" data-account-search-text="${textEscape(search)}">
+          return `<button type="button" class="account-row ${selectedId===a.auth_user_id?'active':''}" aria-pressed="${selectedId===a.auth_user_id}" data-account-id="${textEscape(a.auth_user_id)}" data-account-role="${textEscape(roleOf(a))}" data-account-protected="${!permsFor(a).allowed}" data-account-search-text="${textEscape(search)}">
             <img src="${textEscape(a.avatar_url||mattDefaultMonkey(a.auth_user_id||a.id))}" alt="">
             <span class="ms-row-main"><strong>${textEscape(a.username||'Użytkownik')}${isSelf?' <em>TY</em>':''}</strong>
             <small title="${textEscape(emailLabel)}">${textEscape(emailLabel)}</small>
-            <span class="ms-row-meta">${isMainAdmin&&a.role==='moderator'?'<span class="ms-row-role" data-ms-account-role title="'+textEscape(specialtyName(assignment))+'">'+textEscape(specialtyName(assignment,true))+'</span>':''}${accountStatus(a,true)}<span class="ma-draft-dot" data-draft-dot ${isDirty(a)?'':'hidden'} title="Niezapisane zmiany">●</span></span></span></button>`;
+            <span class="ms-row-meta">${viewerIsAdmin&&a.role==='moderator'?'<span class="ms-row-role" data-ms-account-role title="'+textEscape(specialtyName(assignment))+'">'+textEscape(specialtyName(assignment,true))+'</span>':''}${accountStatus(a,true)}<span class="ma-draft-dot" data-draft-dot ${isDirty(a)?'':'hidden'} title="Niezapisane zmiany">●</span></span></span></button>`;
         }).join('')}</div>
         <p data-account-empty hidden class="ma-muted">Brak pasujących kont.</p>${accountNav()}
       </section>
@@ -938,7 +947,7 @@ async function mattOpenAccountManager() {
   };
 
   const renderModeratorSpecialty = account => {
-    if(!isMainAdmin||account.role!=='moderator')return '';
+    if(!viewerIsAdmin||account.role!=='moderator')return '';
     const mod=window.MattModeratorRoles;
     if(moderatorAssignmentsError||!mod)return `<section class="ms-account"><h3>Stanowisko moderatora</h3><p>${mattAccountEscape(moderatorAssignmentsError||'Moduł stanowisk nie jest gotowy.')}</p><button class="account-secondary" type="button" data-ms-reload>Spróbuj ponownie</button></section>`;
     const current=moderatorAssignments.get(account.auth_user_id);
@@ -975,7 +984,7 @@ async function mattOpenAccountManager() {
     const specialty=renderModeratorSpecialty(account);
     const roleOptions=['user','moderator','admin'].map(r=>`<option value="${r}" ${draft.role===r?'selected':''} ${r==='admin'&&!viewerIsAdmin&&draft.role!=='admin'?'disabled':''}>${{user:'Użytkownik',moderator:'Moderator',admin:'Administrator'}[r]}</option>`).join('');
     return `
-      <div class="ma-account-header"><div class="ma-account-identity"><img src="${textEscape(account.avatar_url||mattDefaultMonkey(account.auth_user_id))}" alt=""><div><h3>${textEscape(account.username||'Użytkownik')}</h3><span>${textEscape(account.must_complete_account===true?'Konto tymczasowe':account.email||'Brak e-maila')}</span></div></div><div class="ma-role-field"><label for="ma-role">Rola konta</label><select class="ma-input" id="ma-role" data-access-role ${access.canChangeRole?'':'disabled'}>${roleOptions}</select></div></div>
+      <div class="ma-account-header"><div class="ma-account-identity"><img src="${textEscape(account.avatar_url||mattDefaultMonkey(account.auth_user_id))}" alt=""><div><h3>${account.auth_user_id===MATT_OWNER_UID?'👑 ':''}${textEscape(account.username||'Użytkownik')}</h3><span>${textEscape(account.must_complete_account===true?'Konto tymczasowe':account.email||'Brak e-maila')}</span></div></div><div class="ma-role-field"><label for="ma-role">Rola konta</label><select class="ma-input" id="ma-role" data-access-role ${access.canChangeRole?'':'disabled'}>${access.isOwner?'<option value="admin">Właściciel</option>':roleOptions}</select></div></div>
       ${specialty?`<details class="ma-specialty"><summary><span>Stanowisko i premia</span><strong data-specialty-summary>${textEscape(specialtyName(moderatorAssignments.get(account.auth_user_id),true))}</strong></summary>${specialty}</details>`:''}
       <div class="ma-mode-tabs" role="group" aria-label="Sposób nadawania uprawnień"><button type="button" data-account-mode="simple">Podstawowy <small>Całe moduły</small></button><button type="button" data-account-mode="advanced">Zaawansowany <small>Pakiety i czynności</small></button></div>
       <div class="ma-access-head"><div><h4>Uprawnienia</h4><span class="ma-muted" data-role-note></span></div><div class="ma-count-pill" data-permission-total></div></div>
@@ -987,10 +996,10 @@ async function mattOpenAccountManager() {
         <div class="ma-category-head"><div><h4 data-category-title></h4><span class="ma-muted" data-category-summary></span></div><div><button type="button" data-category-all>+ Cała kategoria</button><button type="button" data-category-clear>Wyczyść</button></div></div>
         <div class="ma-packages">${areas.flatMap(a=>a.packs.map(p=>packCard(a,p))).join('')}</div><p data-no-permissions hidden class="ma-empty">Nie znaleziono pasujących uprawnień.</p></div>
       <p class="ma-muted ma-legacy" data-legacy-note hidden></p>
-      ${protectedAccount?'<p class="ma-locked">🔒 '+(access.isSelf?'Własne konto jest chronione.':'Nie masz uprawnień do zmiany tego konta.')+'</p>':''}
+      ${protectedAccount?'<p class="ma-locked">🔒 '+(access.isOwner?'Konto właściciela jest chronione.':access.isSelf?'Nie możesz zmieniać uprawnień własnego konta.':access.targetIsAdmin?'Tylko właściciel może zmieniać konto administratora.':'Nie masz uprawnień do zmiany tego konta.')+'</p>':''}
       <details class="ma-account-security"><summary>Operacje awaryjne na koncie</summary><div class="account-security-card">
         <label class="account-form-label" for="account-admin-email">Adres e-mail użytkownika</label><div class="account-email-row"><input id="account-admin-email" type="email" data-admin-email value="${textEscape(account.email||'')}" ${access.canChangeEmail?'':'disabled'}><button type="button" data-change-email ${access.canChangeEmail?'':'disabled'}>Zmień e-mail</button></div>
-        <div class="account-security-actions"><button type="button" data-reset-password ${access.canResetPassword?'':'disabled'}>Resetuj hasło</button><button type="button" class="danger" data-delete-account ${access.canDeleteAccount?'':'disabled'}>Przenieś do kosza</button></div><div class="account-temp-password" data-temp-password hidden></div></div></details>
+        <div class="account-security-actions"><button type="button" data-reset-password ${access.canResetPassword?'':'disabled'}>Resetuj hasło</button><button type="button" class="danger" data-delete-account ${access.canDeleteAccount?'':'disabled'}>Przenieś do kosza</button><button type="button" data-revoke-account ${access.canRevoke?'':'disabled'}>Wymuś logowanie</button><button type="button" class="danger" data-block-account ${access.canBlock?'':'disabled'}>${account.account_admin_blocked_at?'Odblokuj konto':'Zablokuj konto'}</button></div><div class="account-temp-password" data-temp-password hidden></div></div></details>
       <div class="ma-savebar"><div class="ma-save-info"><strong data-draft-status></strong><p class="account-message" data-account-message role="status">${textEscape(notice)}</p></div><div class="ma-save-actions"><button type="button" data-reset-draft hidden>Odrzuć zmiany</button>${canAccount('accounts.preview_as')?'<button type="button" data-preview-role-view>Podgląd dostępu</button>':''}<button type="button" class="account-primary" data-save-access disabled>Zapisz rolę i uprawnienia</button></div></div>
     `;
   };
@@ -1001,7 +1010,7 @@ async function mattOpenAccountManager() {
     body.querySelector('[data-ms-reload]')?.addEventListener('click',()=>load().catch(e=>alert(e.message)));
     const specialtySelect=body.querySelector('[data-ms-role-select]');
     const specialtySave=body.querySelector('[data-ms-save]');
-    if(specialtySelect&&specialtySave&&isMainAdmin){
+    if(specialtySelect&&specialtySave&&viewerIsAdmin){
       const mod=window.MattModeratorRoles,points=body.querySelector('[data-ms-account-points]'),message=body.querySelector('[data-ms-account-status]'),total=body.querySelector('[data-ms-account-total]');
       const read=()=>specialtySelect.value===''?null:Number(specialtySelect.value);
       const sync=()=>{points.innerHTML=mod.accountPoints(read());total.hidden=!mod.valid(read());specialtySave.disabled=read()===(moderatorAssignments.get(account.auth_user_id)??null);};
@@ -1025,7 +1034,7 @@ async function mattOpenAccountManager() {
 
 
     const draft=draftFor(account);
-    const {isSelf,canChangeRole,canChangePermissions,canResetPassword,canChangeEmail,canDeleteAccount}=permsFor(account);
+    const {isSelf,canChangeRole,canChangePermissions,canResetPassword,canChangeEmail,canDeleteAccount,canBlock,canRevoke}=permsFor(account);
     const protectedAccount=isSelf||(!canChangeRole&&!canChangePermissions);
     const $=selector=>body.querySelector(selector);
     const $$=selector=>[...body.querySelectorAll(selector)];
@@ -1044,7 +1053,7 @@ async function mattOpenAccountManager() {
       $('[data-basic-view]').hidden=accountPermissionMode!=='simple';$('[data-advanced-view]').hidden=accountPermissionMode!=='advanced';
       $$('[data-account-mode]').forEach(btn=>{const on=btn.dataset.accountMode===accountPermissionMode;btn.classList.toggle('active',on);btn.setAttribute('aria-pressed',String(on));});
       $('[data-permission-total]').textContent='Pakiety: '+packText(stats);
-      $('[data-role-note]').textContent=draft.role==='admin'?'Administrator ma pełny dostęp.':draft.role==='user'?'Użytkownik nie ma uprawnień moderacyjnych.':'Zaznacz pakiety lub pojedyncze czynności. Kreska oznacza dostęp częściowy.';
+      $('[data-role-note]').textContent=draft.role==='admin'?(account.auth_user_id===MATT_OWNER_UID?'Właściciel ma pełny dostęp i chronione konto.':'Administrator otrzymuje pełny dostęp automatycznie. Konta administratorów może zmieniać tylko właściciel.'):draft.role==='user'?'Użytkownik nie ma uprawnień moderacyjnych.':'Zaznacz pakiety lub pojedyncze czynności. Kreska oznacza dostęp częściowy.';
       $$('[data-area-card]').forEach(card=>{
         const a=areaById(card.dataset.areaCard),state=mattAccessState(a.members,selected),stats=packageStats(a.packs,selected);
         setCheck(card.querySelector('[data-area-check]'),a.members,selected);
@@ -1074,6 +1083,7 @@ async function mattOpenAccountManager() {
       });
       $('[data-no-permissions]').hidden=visible>0;
       $$('[data-select-all],[data-clear-all],[data-copy-permissions],[data-copy-permissions-source]').forEach(el=>el.disabled=!edit);
+      $$('[data-reset-password],[data-change-email],[data-delete-account],[data-block-account],[data-revoke-account]').forEach(btn=>{const allowed=btn.hasAttribute('data-reset-password')?canResetPassword:btn.hasAttribute('data-change-email')?canChangeEmail:btn.hasAttribute('data-delete-account')?canDeleteAccount:btn.hasAttribute('data-block-account')?canBlock:canRevoke;btn.disabled=saving||!allowed;});
       const preview=$('[data-preview-role-view]');if(preview)preview.disabled=saving||draft.role!=='moderator';
       const legacy=[...draft.permissions].filter(id=>!rawMap.has(id));const oldNote=$('[data-legacy-note]');oldNote.hidden=draft.role!=='moderator'||!legacy.length;oldNote.textContent=legacy.length+' zapisanych czynności spoza aktualnego katalogu zostanie zachowanych bez zmian.';
       const reset=$('[data-reset-draft]');reset.hidden=!dirty;reset.disabled=saving;
@@ -1180,6 +1190,22 @@ async function mattOpenAccountManager() {
       }
     });
 
+    const manageSecurity=async(action,extra={})=>{
+      if(saving||!(action==='revoke_sessions'?canRevoke:canBlock))return;
+      saving=true;sync();message.textContent='Zapisywanie…';
+      try{
+        await invokeAccountAction({action,userId:account.auth_user_id,...extra});
+        notice=action==='revoke_sessions'?'Sesje unieważniono.':action==='block_user'?'Konto zablokowano.':'Konto odblokowano.';
+        await load();
+      }catch(error){if(body.contains(message))message.textContent=error?.message||'Operacja nie powiodła się.';else{notice=error?.message||'Nie udało się odświeżyć konta.';draw();}}
+      finally{saving=false;body.__mattSync?.();}
+    };
+    body.querySelector('[data-revoke-account]')?.addEventListener('click',()=>{if(canRevoke&&confirm('Wymusić nowe logowanie użytkownika?'))manageSecurity('revoke_sessions');});
+    body.querySelector('[data-block-account]')?.addEventListener('click',()=>{
+      if(!canBlock||saving)return;
+      if(account.account_admin_blocked_at){if(confirm('Odblokować konto?'))manageSecurity('unblock_user');}
+      else{const reason=prompt('Powód blokady:','Dostęp tymczasowo zablokowany przez administrację.');if(reason!==null)manageSecurity('block_user',{reason});}
+    });
     body.querySelector('[data-save-access]')?.addEventListener('click',async()=>{
       if(saving||!isDirty(account)||protectedAccount||(!canChangeRole&&!canChangePermissions))return;
       const role=draft.role, oldRole=roleOf(account);

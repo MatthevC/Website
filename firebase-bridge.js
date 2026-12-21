@@ -10,13 +10,13 @@ const ready=Promise.all([
  import('https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js')
 ]).then(([a,u,f,st])=>{const app=a.initializeApp(firebaseConfig);auth=u.getAuth(app);db=f.initializeFirestore(app,{experimentalForceLongPolling:true});sdk={u,f,st,storage:st.getStorage(app)};return new Promise(resolve=>u.onAuthStateChanged(auth,()=>resolve()));});
 const fail=(message)=>({data:null,error:{message,code:'firebase-operation-unavailable'}});
-const collectionMap={matt_permission_catalog:'matt_permission_catalog',profiles:'profiles',cms_data:'cms_data',events:'events',rewards:'rewards',matt_lobby_game_config:'matt_lobby_game_config',matt_contact_submissions:'matt_contact_submissions',matt_user_permissions:'legacy_user_permissions',matt_lobby_conflicts:'matt_lobby_conflicts'};
+const collectionMap={matt_permission_catalog:'matt_permission_catalog',cms_backups:'cms_backups',matt_audit_logs:'matt_audit_logs',profiles:'profiles',cms_data:'cms_data',events:'events',rewards:'rewards',matt_lobby_game_config:'matt_lobby_game_config',matt_contact_submissions:'matt_contact_submissions',matt_user_permissions:'legacy_user_permissions',matt_lobby_conflicts:'matt_lobby_conflicts'};
 // The logical CMS key stays unchanged in the document data. Only its Firestore ID
 // is escaped, because '/' would be treated as an extra path segment.
 const cmsDocumentId=key=>String(key).replace(/%/g,'%25').replace(/\//g,'%2F');
 const documentId=(table,key)=>table==='cms_data'?cmsDocumentId(key):String(key);
 const docId=(table,row)=>documentId(table,table==='cms_data'?row.key:table==='matt_lobby_game_config'?row.game:row.id||'');
-const mainCmsAdmin=()=>auth?.currentUser?.uid==='6UYgp0Lj7NMDRbIK3UBr40oNRLq2';
+const mainCmsAdmin=()=>auth?.currentUser?.uid==='6UYgp0Lj7NMDRbIK3UBr40oNRLq2'||window.currentUserRole==='admin';
 const legacyCmsQuery=(f,col,key)=>f.query(col,f.where('key','==',String(key)));
 function preferredCmsDocs(docs){
  const best=new Map();

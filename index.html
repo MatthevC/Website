@@ -8,7 +8,7 @@
   <meta name="description" content="Oficjalna strona społeczności kanału Twitch. Regulaminy, komendy, VIP, moderacja, Discord i eventy.">
   <title>MatthevC — Centrum społeczności</title>
   <link rel="stylesheet" href="style.css?v=20261221-toolbar-horizontal">
-  <link rel="stylesheet" href="account-manager.css?v=20261221-access-v2">
+  <link rel="stylesheet" href="account-manager.css?v=20261221-owner-admin">
 <style>
 /* MATT KONTAKT 2.3 — licznik nowych wniosków */
 .matt-inbox-notification{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;margin-left:7px;border-radius:99px;background:#ed303a;color:#fff;font-size:11px;font-weight:900;line-height:1;box-shadow:0 0 0 2px #161013;vertical-align:middle}
@@ -247,7 +247,7 @@
 
   <script src="image-paths.js?v=1"></script>
   <script src="config.js?v=9"></script>
-  <script src="firebase-bridge.js?v=20261221-studio-vip"></script>
+  <script src="firebase-bridge.js?v=20261221-owner-admin"></script>
 
 <script src="cms.js?v=20261221-studio-vip"></script>
 <script src="studio-blocks.js?v=clean-1"></script>
@@ -260,7 +260,7 @@
 <script src="phasmophobia.js?v=clean-1"></script>
 <script src="app.js?v=20261221-studio-vip"></script>
 <script src="matt-login-alias.js?v=1"></script>
-<script src="auth-ui.js?v=20261221-access-v2"></script>
+<script src="auth-ui.js?v=20261221-owner-admin"></script>
 <script src="lobby-config.js?v=1"></script>
 <script src="lobby-panel.js?v=central-trash-2"></script>
 <script>
@@ -270,7 +270,7 @@
     const role = event?.detail?.role || window.currentUserRole || 'guest';
     if (loaded || (role !== 'admin' && role !== 'moderator')) return;
     loaded = true;
-    ['cms-admin.js?v=central-trash-2','cms-suite.js?v=central-trash-2'].forEach(function(src){
+    ['cms-admin.js?v=20261221-owner-admin','cms-suite.js?v=20261221-owner-admin'].forEach(function(src){
       const script = document.createElement('script');
       script.src = src;
       script.defer = true;
@@ -321,5 +321,5 @@
  </div>
 </div>
 
-<script src="bonus-tasks.js?v=20261220-premia-v2"></script><script src="moderator-specialty.js?v=20261221-konta-kompaktowe"></script><script src="bonus.js?v=20261220-stanowiska"></script></body>
+<script src="bonus-tasks.js?v=20261220-premia-v2"></script><script src="moderator-specialty.js?v=20261221-owner-admin"></script><script src="bonus.js?v=20261221-owner-admin"></script></body>
 </html>

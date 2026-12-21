@@ -150,3 +150,5 @@
 @media(min-width:761px){#accountManagerModal .account-manager-body{overflow:hidden!important;padding:12px!important}}
 @media(max-width:760px){#accountManagerModal .account-manager-body{overflow:auto!important;padding:8px!important}}
 #accountManagerModal .account-manager-body:has(.account-create-card){overflow:auto!important}
+
+#accountManagerModal .ma-owner-badge{background:#392b15!important;color:#ffd378!important;border:1px solid #8e6e32!important;font-weight:800;letter-spacing:.025em}

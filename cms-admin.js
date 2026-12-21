@@ -1152,7 +1152,7 @@
     toolbar.style.removeProperty('display');
     const roleBadge = $('.cms-toolbar-title span', toolbar);
     const roleTitle = $('.cms-toolbar-title strong', toolbar);
-    if (roleBadge) roleBadge.textContent = window.currentUserRole === 'admin' ? 'ADMIN' : 'MOD';
+    if (roleBadge) roleBadge.textContent = window.currentUserRole === 'admin' ? (window.currentUserIsOwner?'👑 WŁAŚCICIEL':'ADMIN') : 'MOD';
     if (roleTitle) roleTitle.textContent = window.currentUserRole === 'admin' ? 'EDYCJA STRONY' : 'NARZĘDZIA MODERATORA';
     const config = configForRoute(currentRoute());
     const configBtn = $('[data-cms-action="config"]', toolbar);

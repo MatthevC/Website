@@ -227,17 +227,17 @@ async function refresh(force=false){
 }
 async function adminList(){
   const api=await window.mattBonusDB();
-  if(api.auth.currentUser?.uid!==MAIN)throw Error('Tylko główny administrator może zarządzać stanowiskami.');
+  if(!api.auth.currentUser?.uid||(api.auth.currentUser.uid!==MAIN&&window.currentUserRole!=='admin'))throw Error('Tylko administrator może zarządzać stanowiskami.');
   const result=await api.f.getDocsFromServer(api.f.collection(api.db,'bonus_assignments'));
   return new Map(result.docs.map(d=>[d.id,valid(d.data().role)?d.data().role:null]));
 }
 async function adminSet(uid,id){
   const api=await window.mattBonusDB();
-  if(api.auth.currentUser?.uid!==MAIN||!uid||uid===MAIN||!(id===null||valid(id)))throw Error('Brak dostępu lub nieprawidłowe stanowisko.');
+  if(!api.auth.currentUser?.uid||(api.auth.currentUser.uid!==MAIN&&window.currentUserRole!=='admin')||!uid||uid===MAIN||!(id===null||valid(id)))throw Error('Brak dostępu lub nieprawidłowe stanowisko.');
   await api.f.runTransaction(api.db,async tx=>{
     const ref=api.f.doc(api.db,'bonus_assignments',uid);
     const profile=await tx.get(api.f.doc(api.db,'profiles',uid));
-    if(!profile.exists()||profile.data().role!=='moderator'||profile.data().account_trashed_at)throw Error('Najpierw nadaj aktywnemu kontu rolę moderatora.');
+    if(!profile.exists()||profile.data().role!=='moderator'||profile.data().account_trashed_at||profile.data().account_admin_blocked_at)throw Error('Najpierw nadaj aktywnemu kontu rolę moderatora.');
     if(id===null)tx.delete(ref);else tx.set(ref,{role:id});
   });
 }

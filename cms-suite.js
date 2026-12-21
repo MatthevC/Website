@@ -628,7 +628,7 @@
 
   async function openCenter(tab='history') {
     if (!viewerIsAdmin() && !any('cms.center.access','cms.history.view','cms.search','cms.notifications.view','cms.integrity.check','cms.links.check','cms.inbox.view','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage')) return;
-    centerTrashAdmin = viewerIsAdmin() && await userId() === '6UYgp0Lj7NMDRbIK3UBr40oNRLq2';
+    centerTrashAdmin = viewerIsAdmin();
     const groups = centerGroups();
     const available = groups.flatMap(g=>g[2]);
     if (!available.length) return;
@@ -1014,7 +1014,7 @@
     return Array.isArray(data)?data:[];
   }
   async function renderTrash(body, requestedCategory=trashCategory) {
-    if(!viewerIsAdmin() || await userId()!=='6UYgp0Lj7NMDRbIK3UBr40oNRLq2')throw new Error('Kosz jest dostępny wyłącznie dla głównego administratora.');
+    if(!viewerIsAdmin())throw new Error('Kosz jest dostępny wyłącznie dla administratorów.');
     trashCategory=requestedCategory||'all';
     body.innerHTML='<div class="matt-center-loading">Ładowanie centralnego kosza…</div>';
     const sources=await Promise.allSettled([
@@ -1026,7 +1026,7 @@
     const rows=[];
     const data=i=>sources[i].status==='fulfilled'?(i===0?sources[i].value:sources[i].value.data||[]):[];
     data(0).forEach(item=>rows.push({source:'cms',id:item.id,group:trashGroup(item),title:item.label||'Element',detail:({moderators:'Profil moderacji',moderator_benefits:'Korzyść moderacji',contact_topics:'Temat kontaktu',navigation:'Nawigacja'})[item.sourceKey]||'',deletedAt:item.deletedAt,deletedBy:item.deletedBy?.username,reviewAt:item.expiresAt}));
-    data(1).forEach(a=>rows.push({source:'account',id:a.auth_user_id,group:'account',title:a.username||'Użytkownik',detail:({admin:'Administrator',moderator:'Moderator',user:'Użytkownik'})[a.role]||'Użytkownik',deletedAt:a.account_trashed_at,deletedBy:a.account_trashed_by,confirmation:a.username}));
+    data(1).forEach(a=>rows.push({source:'account',id:a.auth_user_id,group:'account',title:a.username||'Użytkownik',detail:({admin:'Administrator',moderator:'Moderator',user:'Użytkownik'})[a.role]||'Użytkownik',protected:a.role==='admin'&&!window.currentUserIsOwner,deletedAt:a.account_trashed_at,deletedBy:a.account_trashed_by,confirmation:a.username}));
     data(2).forEach(x=>rows.push({source:'contact',id:x.id,group:'contact',title:x.topic||'Zgłoszenie',detail:x.twitch_nick||'',deletedAt:x.deleted_at,deletedBy:x.deleted_by}));
     data(3).forEach(x=>rows.push({source:'record',id:x.id,group:x.kind==='reward'?'reward':x.kind==='lobby'?'lobby':'other',title:x.label||'Element',deletedAt:x.deletedAt,deletedBy:x.deletedBy}));
     rows.sort((a,b)=>String(b.deletedAt||'').localeCompare(String(a.deletedAt||'')));
@@ -1048,10 +1048,10 @@
       const selectedGroups=TRASH_GROUPS.filter(([id])=>visible.some(x=>x.group===id));
       list.innerHTML=visible.length?selectedGroups.map(([id,label,icon])=>`<section class="matt-trash-section"><header><h4><span aria-hidden="true">${icon}</span> ${esc(label)}</h4><small>${visible.filter(x=>x.group===id).length}</small></header><div class="matt-trash-list">${visible.filter(x=>x.group===id).map(x=>{
         const i=rows.indexOf(x),due=reviewAt(x)<=now;
-        return `<article><div><strong>${esc(x.title)}</strong>${x.detail?`<span>${esc(x.detail)}</span>`:''}<small>Usunięto: ${esc(x.deletedAt?fmt(x.deletedAt):'—')}${x.deletedBy?' · '+esc(x.deletedBy):''}</small><span class="matt-trash-date ${due?'due':''}">${due?'Do przeglądu':'Przegląd: '+esc(fmt(reviewAt(x)))}</span></div><div class="matt-trash-actions"><button type="button" data-trash-action="restore" data-trash-index="${i}">↶ PRZYWRÓĆ</button><button type="button" class="danger" data-trash-action="purge" data-trash-index="${i}">USUŃ NA STAŁE</button></div></article>`;
+        return `<article><div><strong>${esc(x.title)}</strong>${x.detail?`<span>${esc(x.detail)}</span>`:''}<small>Usunięto: ${esc(x.deletedAt?fmt(x.deletedAt):'—')}${x.deletedBy?' · '+esc(x.deletedBy):''}</small><span class="matt-trash-date ${due?'due':''}">${due?'Do przeglądu':'Przegląd: '+esc(fmt(reviewAt(x)))}</span></div><div class="matt-trash-actions">${x.protected?'<small>Chronione konto – tylko właściciel</small>':`<button type="button" data-trash-action="restore" data-trash-index="${i}">↶ PRZYWRÓĆ</button><button type="button" class="danger" data-trash-action="purge" data-trash-index="${i}">USUŃ NA STAŁE</button>`}</div></article>`;
       }).join('')}</div></section>`).join(''):`<div class="matt-center-empty">${errors.length?'Brak elementów w pobranych danych dla wybranego filtra.':'Brak elementów w wybranej kategorii.'}</div>`;
       $$('[data-trash-action]',list).forEach(btn=>btn.onclick=async()=>{
-        const x=rows[Number(btn.dataset.trashIndex)];if(!x)return;
+        const x=rows[Number(btn.dataset.trashIndex)];if(!x||x.protected)return;
         const restore=btn.dataset.trashAction==='restore';
         let confirmation='';
         if(!restore&&x.source==='account'){
@@ -1195,8 +1195,10 @@
       .matt-gmail-ui *{box-sizing:border-box}.matt-gmail-ui h2,.matt-gmail-ui h3,.matt-gmail-ui p{margin:0}.matt-gmail-ui h2{font-size:26px;line-height:1.2;color:#fff}.matt-gmail-ui h3{font-size:18px;color:#fff}.matt-gmail-ui p{color:#c4c6ce;font-size:15px;line-height:1.65}.matt-gmail-ui .mg-panel{border:1px solid #363840;background:#191a20;border-radius:14px;padding:24px;display:grid;gap:12px}.matt-gmail-ui .mg-hero{border-top:3px solid #ff303b;background:linear-gradient(125deg,#27191d,#191a20 65%)}.matt-gmail-ui .mg-kicker{color:#ff6269;font-size:12px;font-weight:800;letter-spacing:1.6px}.matt-gmail-ui .mg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}.matt-gmail-ui .mg-grid button{margin-top:auto;min-height:48px;width:100%;font-size:14px;font-weight:800;border-radius:9px;padding:12px;white-space:normal}.matt-gmail-ui .mg-secondary{background:#24252c;color:#fff;border:1px solid #555761;cursor:pointer}.matt-gmail-ui button:disabled{opacity:.55;cursor:wait}.matt-gmail-ui .mg-status{border-left:4px solid #9297a3;padding:14px 16px;background:#111217;border-radius:8px;font-size:15px;color:#e5e7eb;overflow-wrap:anywhere}.matt-gmail-ui .mg-status[data-state=success]{border-color:#39c983;color:#a6f4c9}.matt-gmail-ui .mg-status[data-state=error]{border-color:#ff525d;color:#ffb5ba}.matt-gmail-ui .mg-status[data-state=busy]{border-color:#f4bc55}.matt-gmail-ui code{color:#f4d18a;overflow-wrap:anywhere;font-size:13px}.matt-gmail-ui button:focus-visible{outline:2px solid white;outline-offset:3px}@media(max-width:600px){.matt-gmail-ui .mg-panel{padding:16px}.matt-gmail-ui h2{font-size:22px}}
     </style><section class="matt-gmail-ui"><header class="mg-panel mg-hero"><span class="mg-kicker">USTAWIENIA / POCZTA</span><h2>Integracja Gmail API</h2><p>Zarządzaj połączeniem skrzynki administratora i wysyłaniem wiadomości z MATT'S WORLD.</p></header><section class="mg-panel"><h3>Status połączenia</h3><div class="mg-status" data-gmail-status role="status" aria-live="polite">Nie sprawdzono w tej sesji.</div><p>Wyślij wiadomość testową, aby sprawdzić, czy Gmail API przyjmuje wiadomości do wysłania.</p></section><div class="mg-grid"><section class="mg-panel"><span class="mg-kicker">01 / DIAGNOSTYKA</span><h3>Sprawdź wysyłanie poczty</h3><p>Test wysyła wiadomość na skrzynkę administratora. Można go wykonać maksymalnie raz na 5 minut.</p><button type="button" class="matt-primary" data-gmail-test>WYŚLIJ WIADOMOŚĆ TESTOWĄ</button></section><section class="mg-panel"><span class="mg-kicker">02 / AUTORYZACJA</span><h3>Połącz konto Google</h3><p>Użyj tej opcji, gdy poczta przestanie działać lub konieczna będzie ponowna autoryzacja.</p><button type="button" class="mg-secondary" data-gmail-connect>POŁĄCZ GMAIL API</button></section></div><aside class="mg-panel"><h3>Ważne informacje</h3><p>Jeżeli poczta działa, nie musisz ponawiać autoryzacji. Ponowne połączenie wymaga zapisania nowego <code>GOOGLE_REFRESH_TOKEN</code> jako sekretu w Cloudflare.</p></aside></section>`;
     const connect=$('[data-gmail-connect]',body), test=$('[data-gmail-test]',body), status=$('[data-gmail-status]',body);
+    const owner=window.currentUserIsOwner===true;
+    if(!owner){connect.disabled=true;connect.textContent='Autoryzacja: tylko właściciel';}
     async function run(action) {
-      if (!viewerIsAdmin()) {status.textContent='Brak dostępu.';return;}
+      if (!viewerIsAdmin()||(action==='connect'&&!owner)) {status.textContent='Brak dostępu.';return;}
       connect.disabled=test.disabled=true;
       status.dataset.state='busy';
       status.textContent=action==='connect'?'Rozpoczynanie autoryzacji…':'Wysyłanie wiadomości testowej…';
@@ -1212,7 +1214,7 @@
           window.location.assign(url.href);
         } else {status.dataset.state='success';status.textContent='Test udany: Gmail API przyjął wiadomość do wysłania'+(data.to?' na '+data.to:'')+'.';}
       } catch(error) {status.dataset.state='error';status.textContent='Gmail API: '+(error.message||'Nieznany błąd');}
-      finally {connect.disabled=test.disabled=false;}
+      finally {connect.disabled=!owner;test.disabled=false;}
     }
     connect.onclick=()=>run('connect'); test.onclick=()=>run('test');
   }
@@ -1367,14 +1369,19 @@
   }
 
   async function setAccountSecurity(mutator) {
+    if(!window.currentUserIsOwner)throw new Error('Stary rejestr bezpieczeństwa może zmieniać tylko właściciel.');
     const state=await freshKey(KEYS.security,{blocks:{},revocations:{}});state.blocks=state.blocks||{};state.revocations=state.revocations||{};mutator(state);await saveKey(KEYS.security,state,{backup:false});return state;
   }
 
   async function accountActivityModal(targetId,targetName,isSelf) {
     const rows=await recentAudit(250);const activity=rows.filter(x=>String(x.actor_user_id||'')===String(targetId)).slice(0,25);const security=await freshKey(KEYS.security,{blocks:{},revocations:{}});
+    let targetProfile=null;
+    try{const response=await window.firebaseClient.from('profiles').select('*').eq('id',targetId).maybeSingle();targetProfile=response.data;}catch(_){}
+    const lastRevoke=targetProfile?.account_auth_after?targetProfile.account_auth_after*1000:security.revocations?.[targetId];
+    const isBlocked=Boolean(targetProfile?.account_admin_blocked_at||security.blocks?.[targetId]?.blocked);
     let sessionHtml='';
     if(isSelf){const {data:{session}}=await window.firebaseClient.auth.getSession();sessionHtml=session?`<div class="matt-session-current"><small>BIEŻĄCA SESJA</small><strong>Zalogowano: ${esc(fmt(session.user?.last_sign_in_at||session.created_at))}</strong><span>Wygasa: ${esc(fmt(session.expires_at?session.expires_at*1000:''))}</span><span>Przeglądarka: ${esc(navigator.userAgent)}</span></div>`:'';}
-    openPreviewOverlay(`<div class="matt-account-activity"><div class="matt-center-note"><strong>${esc(targetName)}</strong><p>Firebase nie udostępnia z przeglądarki pełnej listy tokenów innych urządzeń. Panel pokazuje aktywność strony i pozwala wymusić ponowne logowanie.</p></div>${sessionHtml}<div class="matt-session-state"><span>Ostatnie wymuszenie logowania: <strong>${security.revocations?.[targetId]?esc(fmt(security.revocations[targetId])):'brak'}</strong></span><span>Blokada: <strong>${security.blocks?.[targetId]?.blocked?'AKTYWNA':'brak'}</strong></span></div><div class="matt-activity-list">${activity.length?activity.map(row=>`<article><span>${esc((row.action||'LOG').slice(0,2).toUpperCase())}</span><div><strong>${esc(auditLabel(row.action))}</strong><p>${esc(row.summary||'')}</p></div><time>${esc(fmt(row.created_at))}</time></article>`).join(''):'<div class="matt-center-empty">Brak zapisanej aktywności tego konta.</div>'}</div></div>`,`SESJE I AKTYWNOŚĆ`);
+    openPreviewOverlay(`<div class="matt-account-activity"><div class="matt-center-note"><strong>${esc(targetName)}</strong><p>Firebase nie udostępnia z przeglądarki pełnej listy tokenów innych urządzeń. Panel pokazuje aktywność strony i pozwala wymusić ponowne logowanie.</p></div>${sessionHtml}<div class="matt-session-state"><span>Ostatnie wymuszenie logowania: <strong>${lastRevoke?esc(fmt(lastRevoke)):'brak'}</strong></span><span>Blokada: <strong>${isBlocked?'AKTYWNA':'brak'}</strong></span></div><div class="matt-activity-list">${activity.length?activity.map(row=>`<article><span>${esc((row.action||'LOG').slice(0,2).toUpperCase())}</span><div><strong>${esc(auditLabel(row.action))}</strong><p>${esc(row.summary||'')}</p></div><time>${esc(fmt(row.created_at))}</time></article>`).join(''):'<div class="matt-center-empty">Brak zapisanej aktywności tego konta.</div>'}</div></div>`,`SESJE I AKTYWNOŚĆ`);
   }
 
   function applyModeratorPreviewFromStorage() {
@@ -1407,12 +1414,10 @@
     const modal=document.getElementById('accountManagerModal');if(!modal?.classList.contains('active'))return;
     const panel=$('.account-edit-panel',modal);if(!panel)return;
     const selected=$('.account-row.active',modal);if(!selected)return;
-    const targetId=selected.dataset.accountId||'';const targetName=$('.account-editor-head h3',panel)?.textContent?.trim()||'Użytkownik';const isSelf=selected.querySelector('em')?.textContent?.includes('TY')||Boolean($('.account-badge.self',panel));
-    const targetIsAdmin=Boolean($('.account-badge.admin',panel));const viewerIsAdmin=window.currentUserRole==='admin'||window.currentUserIsAdmin===true;if(targetIsAdmin&&!viewerIsAdmin)return;
+    const targetId=selected.dataset.accountId||'';const targetName=($('.ma-account-identity h3',panel)||$('.account-editor-head h3',panel))?.textContent?.trim()||'Użytkownik';const isSelf=selected.querySelector('em')?.textContent?.includes('TY')||Boolean($('.account-badge.self',panel));
+    if(!viewerIsAdmin())return;
     const actions=$('.account-security-actions',panel);if(!actions||actions.dataset.suite==='1')return;actions.dataset.suite='1';
     if(has('accounts.sessions.view')){const b=document.createElement('button');b.type='button';b.textContent='◉ SESJE / AKTYWNOŚĆ';b.onclick=()=>accountActivityModal(targetId,targetName,isSelf);actions.prepend(b);}
-    if(!isSelf&&has('accounts.sessions.revoke')){const b=document.createElement('button');b.type='button';b.textContent='↻ WYMUS LOGOWANIE';b.onclick=async()=>{if(!confirm(`Wymusić ponowne logowanie użytkownika ${targetName}?`))return;await setAccountSecurity(s=>{s.revocations[targetId]=new Date().toISOString();});toast('Konto zostanie wylogowane przy następnym sprawdzeniu sesji.');};actions.appendChild(b);}
-    if(!isSelf&&has('accounts.block')){const b=document.createElement('button');b.type='button';b.className='danger matt-account-block-btn';const refresh=async()=>{const st=await freshKey(KEYS.security,{blocks:{},revocations:{}});b.textContent=st.blocks?.[targetId]?.blocked?'ODBLOKUJ KONTO':'⊘ ZABLOKUJ KONTO';};refresh();b.onclick=async()=>{const st=await freshKey(KEYS.security,{blocks:{},revocations:{}});const blocked=Boolean(st.blocks?.[targetId]?.blocked);if(blocked){await setAccountSecurity(s=>{delete s.blocks[targetId];});toast('Konto odblokowane.');}else{const reason=prompt(`Powód blokady konta ${targetName}:`,'Dostęp tymczasowo zablokowany przez administrację.')||'';if(!reason)return;await setAccountSecurity(s=>{s.blocks[targetId]={blocked:true,blockedAt:new Date().toISOString(),blockedBy:userName(),reason};s.revocations[targetId]=new Date().toISOString();});toast('Konto zostało zablokowane.');}refresh();};actions.appendChild(b);}
     const role=panel.querySelector('select[name="account-role-choice"]')?.value||'';
   }
 

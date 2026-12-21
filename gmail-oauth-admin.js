@@ -43,7 +43,7 @@
         }
       });
     }
-    button.hidden = window.currentUserRole !== 'admin';
+    button.hidden = window.currentUserIsOwner !== true;
   }
   document.addEventListener('DOMContentLoaded', syncButton);
   window.addEventListener('matt-auth-change', syncButton);
