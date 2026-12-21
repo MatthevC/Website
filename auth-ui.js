@@ -881,7 +881,6 @@ async function mattOpenAccountManager() {
       <div class="ms-account-head"><h3>Stanowisko i premia</h3><span class="ms-account-total" data-ms-account-total ${mod.valid(current)?'':'hidden'}>100 pkt łącznie</span></div>
       <div class="ms-account-fields"><select data-ms-role-select aria-label="Stanowisko moderatora"><option value="" ${!mod.valid(current)?'selected':''}>Do wyboru przy logowaniu</option>${mod.labels.map((name,i)=>`<option value="${i}" ${current===i?'selected':''}>${mattAccountEscape(name)}</option>`).join('')}</select><button class="account-primary" type="button" data-ms-save disabled>Zapisz stanowisko</button></div>
       <div class="ms-account-points" data-ms-account-points aria-label="Podział maksymalnej punktacji">${mod.accountPoints(current)}</div>
-      <details class="ms-account-help"><summary>ⓘ Wpływ stanowiska na premię</summary><p>Stanowisko określa kryteria premiowe, nie uprawnienia. Zmiana dotyczy nowych ocen i szkiców, a opublikowane wyniki zachowują poprzednie stanowisko.</p></details>
       <span class="ms-account-message" data-ms-account-status role="status"></span>
     </section>`;
   };
