@@ -270,7 +270,7 @@
     const role = event?.detail?.role || window.currentUserRole || 'guest';
     if (loaded || (role !== 'admin' && role !== 'moderator')) return;
     loaded = true;
-    ['cms-admin.js?v=20261221-owner-admin','cms-suite.js?v=20261222-link-diagnostics'].forEach(function(src){
+    ['cms-admin.js?v=20261221-owner-admin','cms-suite.js?v=20261222-link-diagnostics-fix'].forEach(function(src){
       const script = document.createElement('script');
       script.src = src;
       script.defer = true;

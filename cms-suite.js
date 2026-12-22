@@ -864,7 +864,7 @@
     const maintenance=window.MattCMS?.get(KEYS.maintenance,null);
     if(maintenance?.enabled) alerts.unshift({level:'high',kind:'STRONA',title:'Tryb konserwacji całej strony jest WŁĄCZONY',detail:String(maintenance.message||'Publiczna strona jest wyłączona.')});
     else if(Array.isArray(maintenance?.sections) && maintenance.sections.length) alerts.unshift({level:'warn',kind:'STRONA',title:`Wyłączone sekcje: ${maintenance.sections.length}`,detail:`Dla odwiedzających niedostępne: ${maintenance.sections.join(', ')}.`});
-    linkResults.filter(x=>x.ok===false).forEach(x=>alerts.push({level:'warn',kind:'LINK',title:'Niedostępny link',detail:x.url}));
+    linkResults.filter(x=>x?.ok===false&&x.verified===true).forEach(x=>alerts.push({level:'warn',kind:'LINK',title:'Niedostępny link',detail:x.url}));
     integrityResults.filter(x=>x.level==='high'||x.level==='warn').slice(0,12).forEach(x=>alerts.push({level:x.level,kind:'INTEGRALNOŚĆ',title:x.title,detail:x.detail||x.area}));
     const keyed=await Promise.all(alerts.map(async a=>({...a,id:await alertKey(a.key||[a.kind,a.title,a.detail])})));
     await readPromise;
@@ -1167,36 +1167,106 @@
     paintToolbarNotificationCount();
   }
 
-  async function collectLinks() {
-    // Normalize addresses and skip protocols that cannot be checked by HTTP.
-    const set=new Set(),warnings=[];
-    const add=value=>{
-      if(typeof value!=='string'||!value.trim()||value.trim().startsWith('#'))return;
-      try{const u=new URL(value.trim(),location.href);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return;set.add(u.href);}catch(_){}
-    };
-    $$('a[href],img[src]').forEach(el=>add(el.getAttribute('href')||el.getAttribute('src')));
+  // The SPA uses <base href="/">. Relative URLs must be resolved just as the browser resolves them.
+  function diagnosticUrl(value) {
+    if(typeof value!=='string'||!value.trim()||value.trim().startsWith('#'))return '';
     try{
-      const {data,error}=await window.firebaseClient.from('cms_data').select('data');
-      if(error)throw error;
-      const walk=v=>{if(typeof v==='string'&&/^https?:\/\//i.test(v))add(v);else if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==='object')Object.values(v).forEach(walk);};
-      (data||[]).forEach(row=>walk(row.data));
-    }catch(_){warnings.push('Nie udało się odczytać danych CMS. Test obejmuje pozostałe dostępne adresy.');}
-    try{const events=await fetchEvents();events.forEach(e=>[e.image_url,e.main_image_url].filter(Boolean).forEach(add));}
-    catch(_){warnings.push('Nie udało się odczytać grafik eventów.');}
-    const all=[...set];
-    return {urls:all.slice(0,120),found:all.length,warnings};
+      const u=new URL(value.trim(),document.baseURI||location.origin+'/');
+      return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:'';
+    }catch(_){return '';}
   }
-
-  async function testUrl(url) {
+  function isDiagnosticImage(url) {
+    try{return /\.(?:png|jpe?g|webp|gif|svg|avif|ico|bmp|apng)$/i.test(new URL(url).pathname);}
+    catch(_){return false;}
+  }
+  async function collectLinks() {
+    const entries=new Map(),warnings=[];
+    const add=(value,meta={})=>{
+      const url=diagnosticUrl(value);if(!url)return;
+      const prev=entries.get(url)||{};
+      entries.set(url,{image:!!(prev.image||meta.image||isDiagnosticImage(url)),referrerPolicy:meta.referrerPolicy||prev.referrerPolicy||''});
+    };
+    $$('a[href],img[src]').forEach(el=>{
+      // Never re-test links in the diagnostics panel, or the inactive legacy admin link.
+      if(el.closest?.('#mattCenterModal'))return;
+      if(el.id==='adminLink'&&(el.hidden||el.style?.display==='none'))return;
+      const image=el.tagName==='IMG';
+      add(el.getAttribute(image?'src':'href'),{image,referrerPolicy:image?el.referrerPolicy:''});
+    });
+    try{
+      const {data,error}=await window.firebaseClient.from('cms_data').select('key,data');
+      if(error)throw error;
+      const walk=v=>{
+        if(typeof v==='string'&&/^(?:https?:\/\/|\/?(?:assets|downloads)\/)/i.test(v.trim()))add(v);
+        else if(Array.isArray(v))v.forEach(walk);
+        else if(v&&typeof v==='object')Object.values(v).forEach(walk);
+      };
+      // Removed content and administrative metadata are not public links to diagnose.
+      const excluded=new Set(['cms_trash','cms_edit_locks','account_security','account_extra_permissions','cms_alert_reads']);
+      (data||[]).filter(row=>!excluded.has(String(row.key||''))).forEach(row=>walk(row.data));
+    }catch(_){warnings.push('Nie udało się odczytać danych CMS. Test obejmuje pozostałe dostępne adresy.');}
+    try{const events=await fetchEvents();events.forEach(e=>[e.image_url,e.main_image_url].filter(Boolean).forEach(url=>add(url,{image:true})));}
+    catch(_){warnings.push('Nie udało się odczytać grafik eventów.');}
+    // Check first-party links first so a large external image gallery cannot exhaust the limit.
+    const all=[...entries.keys()].sort((a,b)=>{
+      const priority=u=>new URL(u).origin===location.origin?0:entries.get(u).image?2:1;
+      return priority(a)-priority(b);
+    });
+    return {urls:all.slice(0,120),found:all.length,warnings,entries};
+  }
+  function probeDiagnosticImage(url,meta,signal) {
+    return new Promise(resolve=>{
+      if(signal.aborted){resolve(false);return;}
+      const image=new Image();
+      if(meta.referrerPolicy)image.referrerPolicy=meta.referrerPolicy;
+      // Do not set crossOrigin: an ordinary image can load without CORS headers.
+      let settled=false;
+      const finish=(ok,cancel=false)=>{
+        if(settled)return;settled=true;
+        image.onload=image.onerror=null;
+        signal.removeEventListener('abort',abort);
+        if(cancel)image.removeAttribute('src');
+        resolve(ok);
+      };
+      const abort=()=>finish(false,true);
+      signal.addEventListener('abort',abort,{once:true});
+      image.onload=()=>finish(image.naturalWidth>0);
+      image.onerror=()=>finish(false);
+      image.src=url;
+    });
+  }
+  async function testUrl(url,meta={}) {
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),7000);
     const started=performance.now();
-    const local=new URL(url,location.href).origin===location.origin;
+    const local=new URL(url,document.baseURI||location.origin+'/').origin===location.origin;
+    const image=meta.image||isDiagnosticImage(url);
+    const result=(ok,status,verified,reason)=>({url,ok,status,verified,reason,local,ms:Math.round(performance.now()-started)});
+    const uncertain=reason=>result(null,controller.signal.aborted?'TIMEOUT':'NIEWERYF.',false,controller.signal.aborted?'timeout':reason);
     try{
-      const response=await fetch(url,{method:'GET',mode:local?'same-origin':'no-cors',cache:'no-store',signal:controller.signal});
-      const opaque=response.type==='opaque'||response.status===0;
-      // An opaque response only means the request completed, not HTTP 200.
-      return {url,ok:opaque||response.ok,status:opaque?'NIEWERYF.':response.status,verified:!opaque,local,ms:Math.round(performance.now()-started)};
-    }catch(error){return {url,ok:false,status:error?.name==='AbortError'?'TIMEOUT':'BŁĄD',verified:false,local,ms:Math.round(performance.now()-started)};}
+      // Remote images work in <img> even if a fetch request is blocked by CORS or ORB.
+      if(!local&&image&&await probeDiagnosticImage(url,meta,controller.signal))return result(true,'IMG',true,'image');
+      if(controller.signal.aborted)return uncertain('timeout');
+      // A readable HTTP response provides actual status codes, including CORS-enabled external URLs.
+      try{
+        const response=await fetch(url,{method:'GET',mode:local?'same-origin':'cors',credentials:'same-origin',cache:'no-store',signal:controller.signal});
+        if(response.type==='opaque'||response.status===0)return uncertain('opaque');
+        if(!response.ok)return result(false,response.status,true,'http');
+        if(image){
+          if(local&&await probeDiagnosticImage(url,meta,controller.signal))return result(true,response.status,true,'http-image');
+          return uncertain('image-failed');
+        }
+        return result(true,response.status,true,'http');
+      }catch(_){
+        if(controller.signal.aborted)return uncertain('timeout');
+        if(local)return uncertain('local-network');
+        if(image)return uncertain('image-failed');
+        // A no-cors response never proves the HTTP status. It is not a failed link either.
+        try{
+          await fetch(url,{method:'GET',mode:'no-cors',credentials:'same-origin',cache:'no-store',signal:controller.signal});
+          return uncertain('opaque');
+        }catch(_){return uncertain('external-blocked');}
+      }
+    }catch(_){return uncertain(image?'image-failed':'external-blocked');}
     finally{clearTimeout(timer);}
   }
 
@@ -1237,15 +1307,16 @@
   let refreshMountedLinkPanel=null;
 
   function linkResultKind(result) {
-    return result.ok===false?'bad':result.verified===false||result.status==='OK'?'external':'good';
+    return result.ok===false&&result.verified===true?'bad':result.ok===true&&result.verified===true?'good':'external';
   }
   function linkResultLabel(result) {
     const kind=linkResultKind(result);
-    if(kind==='good')return {title:'Działa',detail:'HTTP '+result.status,icon:'✓'};
-    if(kind==='external')return {title:'Niezweryfikowany',detail:'Kod HTTP niedostępny',icon:'↗'};
-    if(result.status==='TIMEOUT')return {title:'Przekroczony czas',detail:'Limit 7 sekund',icon:'!'};
-    if(result.status==='BŁĄD')return {title:'Błąd połączenia',detail:'Sieć, CORS lub blokada',icon:'!'};
-    if(Number(result.status)===404)return {title:'Nie znaleziono',detail:'HTTP 404',icon:'!'};
+    if(kind==='good')return {title:'Działa',detail:result.status==='IMG'?'Grafika wczytana':result.reason==='http-image'?'HTTP '+result.status+' · grafika wczytana':'HTTP '+result.status,icon:'✓'};
+    if(kind==='external'){
+      const reasons={timeout:'Limit 7 sekund · brak potwierdzenia','image-failed':'Grafiki nie udało się wczytać','external-blocked':'Sieć lub blokada przeglądarki','local-network':'Nie udało się połączyć z serwerem',opaque:'Kod HTTP niedostępny'};
+      return {title:result.reason==='image-failed'?'Sprawdź grafikę':result.reason==='timeout'?'Przekroczony czas':'Niezweryfikowany',detail:reasons[result.reason]||'Brak potwierdzonego statusu HTTP',icon:'↗'};
+    }
+    if([404,410].includes(Number(result.status)))return {title:'Nie znaleziono',detail:'HTTP '+result.status,icon:'!'};
     if(Number(result.status)===403)return {title:'Brak dostępu',detail:'HTTP 403',icon:'!'};
     if(Number(result.status)>=500)return {title:'Błąd serwera',detail:'HTTP '+result.status,icon:'!'};
     return {title:'Problem',detail:'HTTP '+result.status,icon:'!'};
@@ -1299,14 +1370,14 @@
     linkTestState={phase:'collecting',total:0,found:0,completedAt:null,warnings:[],error:''};
     notifyLinkPanel();
     try{
-      const {urls,found,warnings}=await collectLinks();
+      const {urls,found,warnings,entries}=await collectLinks();
       Object.assign(linkTestState,{phase:'running',total:urls.length,found,warnings});
       notifyLinkPanel();
       let index=0;
       const worker=async()=>{
         while(index<urls.length){
           const i=index++;
-          linkResults[i]=await testUrl(urls[i]);
+          linkResults[i]=await testUrl(urls[i],entries?.get(urls[i]));
           notifyLinkPanel();
         }
       };
@@ -1413,7 +1484,7 @@
         <div data-link-results></div>
         <div class="mlt-pager"><span data-link-range>0 wyników</span><div class="mlt-page-controls"><button type="button" data-link-prev>← Poprzednia</button><span data-link-page>1 / 1</span><button type="button" data-link-next>Następna →</button></div></div>
       </div>
-      <p class="mlt-about">Problemy są wyświetlane na początku. Kliknij kartę statusu, aby zawęzić wyniki. Adresy zewnętrzne mogą ukrywać kod HTTP, dlatego „Niezweryfikowane” nie oznacza potwierdzonego HTTP 200. Jednorazowy test obejmuje maksymalnie 120 wykrytych adresów.</p>
+      <p class="mlt-about">Potwierdzone błędy HTTP wyświetlamy na początku i tylko one trafiają do alertów. Grafika wczytana w przeglądarce jest wynikiem poprawnym również bez dostępu do kodu HTTP. Blokady, przekroczenia czasu i nieudane wczytanie bez kodu HTTP wymagają ręcznego sprawdzenia. Test obejmuje maksymalnie 120 adresów, najpierw wewnętrzne.</p>
     </section>`;
     const root=$('.matt-link-diagnostics',body);
     const search=$('[data-link-search]',root),scope=$('[data-link-scope]',root);
