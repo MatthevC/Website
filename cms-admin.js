@@ -47,6 +47,7 @@
     ['search','Wyszukiwarka','cms.search','🔎']
   ];
   const MATT_PINNABLE = ['layout','mobile-preview','toolbar-orientation',...MATT_CENTER_SHORTCUTS.map(x=>'center-'+x[0])];
+  const MATT_HEADER_PINS = ['mobile-preview','toolbar-orientation'];
   const MATT_DEFAULT_HIDDEN = MATT_CENTER_SHORTCUTS.map(x=>'center-'+x[0]);
   function mattCanShortcut(key) {
     const item=MATT_CENTER_SHORTCUTS.find(x=>'center-'+x[0]===key);
@@ -75,10 +76,10 @@
   function mattApplyPins() {
     if(!toolbar) return;
     const state=mattReadPins();
-    // Wszystkie skróty są bezpośrednimi dziećmi paska, nie osobną grupą.
-    // Dzięki temu pionowy układ GRID traktuje je identycznie jak pozostałe przyciski.
-    const anchor=toolbar.querySelector('[data-cms-action="pins"]');
+    // Ikony nagłówka mają stałe położenie, a przypięte narzędzia zachowują kolejność.
+    const anchor=toolbar.querySelector('[data-cms-action="studio"]');
     if(anchor) for(const action of state.order) {
+      if(MATT_HEADER_PINS.includes(action))continue;
       const button=toolbar.querySelector(`[data-cms-action="${action}"]`);
       if(button) toolbar.insertBefore(button,anchor);
     }
@@ -87,26 +88,33 @@
       if(button) button.classList.toggle('matt-user-unpinned',
         state.hidden.includes(action) || !mattCanShortcut(action));
     }
+    const controls=$$('.cms-toolbar-drag-handle,.cms-toolbar-toggle,.cms-toolbar-preferences,.cms-toolbar-mobile-preview,.cms-toolbar-orientation',toolbar);
+    const visibleControls=controls.filter(el=>!el.hidden&&!el.classList.contains('matt-user-unpinned')).length;
+    toolbar.style.setProperty('--matt-toolbar-control-count',String(Math.max(2,visibleControls)));
   }
   function mattToolbarPreferences() {
     if(!toolbar)return;
     const state=mattReadPins();
-    const options=[['layout','Układ strony'],['mobile-preview','Podgląd mobilny'],['toolbar-orientation','Orientacja paska'],
+    const iconOptions=[['mobile-preview','Podgląd mobilny'],['toolbar-orientation','Orientacja paska']];
+    const options=[['layout','Układ strony'],
       ...MATT_CENTER_SHORTCUTS.filter(x=>mattCanShortcut('center-'+x[0])).map(x=>['center-'+x[0],x[3]+' '+x[1]])];
-    const items=options.map(([key,label])=>`<div class="matt-pin-row" data-pin-row="${key}"><label><input type="checkbox" data-pin-check="${key}" ${state.hidden.includes(key)?'':'checked'}> <span>${label}</span></label><div class="matt-pin-move"><button type="button" data-pin-up="${key}" aria-label="Przesuń wyżej ${label}">↑</button><button type="button" data-pin-down="${key}" aria-label="Przesuń niżej ${label}">↓</button></div></div>`).join('');
-    openModal('DOSTOSUJ PANEL ADMINISTRACYJNY',`<div class="matt-pin-settings"><p>Wybierz, które dodatkowe narzędzia mają być przypięte do Twojego paska. Zmiany dotyczą wyłącznie Twojego konta w tej przeglądarce i nie zmieniają uprawnień.</p><div class="matt-pin-fixed"><strong>ZAWSZE PRZYPIĘTE</strong><span>▣ MATT STUDIO</span><span>⚙ Ustawienia strony</span><span>◎ Centrum Moderacji</span></div><strong class="matt-pin-caption">DODATKOWE NARZĘDZIA</strong><div class="matt-pin-list">${items}</div><div class="cms-form-actions"><button type="button" data-pin-reset>PRZYWRÓĆ DOMYŚLNE</button><button type="button" class="cms-primary" data-pin-save>ZAPISZ UKŁAD</button></div></div>`);
+    const row=([key,label],movable)=>`<div class="matt-pin-row" data-pin-row="${key}"><label><input type="checkbox" data-pin-check="${key}" ${state.hidden.includes(key)?'':'checked'}> <span>${label}</span></label>${movable?`<div class="matt-pin-move"><button type="button" data-pin-up="${key}" aria-label="Przesuń wyżej ${label}">↑</button><button type="button" data-pin-down="${key}" aria-label="Przesuń niżej ${label}">↓</button></div>`:''}</div>`;
+    const items=options.map(item=>row(item,true)).join('');
+    const iconItems=iconOptions.map(item=>row(item,false)).join('');
+    openModal('DOSTOSUJ PANEL ADMINISTRACYJNY',`<div class="matt-pin-settings"><p>Wybierz, które dodatkowe narzędzia mają być przypięte do Twojego paska. Zmiany dotyczą wyłącznie Twojego konta w tej przeglądarce i nie zmieniają uprawnień.</p><div class="matt-pin-fixed"><strong>ZAWSZE PRZYPIĘTE</strong><span>▣ MATT STUDIO</span><span>⚙ Ustawienia strony</span><span>◎ Centrum Moderacji</span></div><strong class="matt-pin-caption">IKONY PASKA</strong><div class="matt-pin-list">${iconItems}</div><strong class="matt-pin-caption">DODATKOWE NARZĘDZIA</strong><div class="matt-pin-list" data-pin-tools>${items}</div><div class="cms-form-actions"><button type="button" data-pin-reset>PRZYWRÓĆ DOMYŚLNE</button><button type="button" class="cms-primary" data-pin-save>ZAPISZ UKŁAD</button></div></div>`);
     const body=$('#cms-modal-body',modal);
-    let order=[...state.order];
-    const list=$('.matt-pin-list',body);
+    let order=state.order.filter(k=>!MATT_HEADER_PINS.includes(k));
+    const list=$('[data-pin-tools]',body);
     function redraw(){order.forEach(k=>{const item=list.querySelector(`[data-pin-row="${k}"]`);if(item)list.appendChild(item);});}
+    redraw();
     $$('[data-pin-up],[data-pin-down]',body).forEach(button=>button.addEventListener('click',()=>{
       const k=button.dataset.pinUp||button.dataset.pinDown;const index=order.indexOf(k);const target=index+(button.dataset.pinUp?-1:1);
       if(index<0||target<0||target>=order.length)return;
       [order[index],order[target]]=[order[target],order[index]];redraw();
     }));
-    $('[data-pin-reset]',body).onclick=()=>{order=[...MATT_PINNABLE];$$('[data-pin-check]',body).forEach(x=>x.checked=!MATT_DEFAULT_HIDDEN.includes(x.dataset.pinCheck));redraw();};
+    $('[data-pin-reset]',body).onclick=()=>{order=MATT_PINNABLE.filter(k=>!MATT_HEADER_PINS.includes(k));$$('[data-pin-check]',body).forEach(x=>x.checked=!MATT_DEFAULT_HIDDEN.includes(x.dataset.pinCheck));redraw();};
     $('[data-pin-save]',body).onclick=()=>{
-      mattWritePins({order,hidden:$$('[data-pin-check]',body).filter(x=>!x.checked).map(x=>x.dataset.pinCheck)});
+      mattWritePins({order:[...MATT_HEADER_PINS,...order],hidden:$$('[data-pin-check]',body).filter(x=>!x.checked).map(x=>x.dataset.pinCheck)});
       closeModal();refreshToolbar();
     };
   }
@@ -1064,11 +1072,11 @@
       <button type="button" class="cms-toolbar-drag-handle" aria-label="Przeciągnij pasek" title="Przeciągnij pasek. Dosuń do lewej lub prawej krawędzi, aby go przypiąć. Dwuklik przywraca położenie domyślne.">⠿</button>
       <button type="button" class="cms-toolbar-toggle" data-cms-action="toggle-toolbar" aria-label="Ukryj pasek administratora" title="Ukryj pasek administratora">−</button>
       <button type="button" class="cms-toolbar-preferences" data-cms-action="pins" aria-label="Dostosuj panel" title="Dostosuj panel">⚙</button>
+      <button type="button" class="cms-toolbar-mobile-preview" data-cms-action="mobile-preview" aria-label="Podgląd mobilny strony" title="Podgląd mobilny strony"><span class="cms-toolbar-phone-icon" aria-hidden="true"></span></button>
       <button type="button" class="cms-toolbar-orientation" data-cms-action="toolbar-orientation" aria-label="Zmień pasek na pionowy" title="Zmień pasek na pionowy">↕</button>
       <div class="cms-toolbar-title"><span>ADMIN</span><strong>EDYCJA STRONY</strong></div>
       <button type="button" data-cms-action="layout">✣ UKŁAD</button>
       <button type="button" data-cms-action="studio">▣ MATT STUDIO</button>
-      <button type="button" class="cms-toolbar-mobile-action" data-cms-action="mobile-preview" aria-label="Podgląd mobilny strony" title="Testuj stronę w widoku mobilnym">▯ PODGLĄD MOBILNY</button>
       <button type="button" data-cms-action="content" hidden>✎ TREŚĆ</button>
       <button type="button" data-cms-action="config" hidden>⚙ KONFIGURATOR</button>
       <button type="button" data-cms-action="images" hidden>▧ GRAFIKI</button>
