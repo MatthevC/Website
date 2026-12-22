@@ -1168,23 +1168,35 @@
   }
 
   async function collectLinks() {
-    const set=new Set();
-    $$('a[href],img[src]').forEach(el=>{const v=el.getAttribute('href')||el.getAttribute('src');if(v&&!v.startsWith('#')&&!v.startsWith('mailto:')&&!v.startsWith('data:')){try{set.add(new URL(v,location.href).href);}catch(_){}}});
-    const {data}=await window.firebaseClient.from('cms_data').select('data');
-    const walk=v=>{if(typeof v==='string'&&/^https?:\/\//i.test(v))set.add(v);else if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==='object')Object.values(v).forEach(walk);};
-    (data||[]).forEach(row=>walk(row.data));
-    const events=await fetchEvents().catch(()=>[]);events.forEach(e=>[e.image_url,e.main_image_url].filter(Boolean).forEach(x=>set.add(x)));
-    return [...set].slice(0,120);
+    // Normalize addresses and skip protocols that cannot be checked by HTTP.
+    const set=new Set(),warnings=[];
+    const add=value=>{
+      if(typeof value!=='string'||!value.trim()||value.trim().startsWith('#'))return;
+      try{const u=new URL(value.trim(),location.href);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return;set.add(u.href);}catch(_){}
+    };
+    $$('a[href],img[src]').forEach(el=>add(el.getAttribute('href')||el.getAttribute('src')));
+    try{
+      const {data,error}=await window.firebaseClient.from('cms_data').select('data');
+      if(error)throw error;
+      const walk=v=>{if(typeof v==='string'&&/^https?:\/\//i.test(v))add(v);else if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==='object')Object.values(v).forEach(walk);};
+      (data||[]).forEach(row=>walk(row.data));
+    }catch(_){warnings.push('Nie udało się odczytać danych CMS. Test obejmuje pozostałe dostępne adresy.');}
+    try{const events=await fetchEvents();events.forEach(e=>[e.image_url,e.main_image_url].filter(Boolean).forEach(add));}
+    catch(_){warnings.push('Nie udało się odczytać grafik eventów.');}
+    const all=[...set];
+    return {urls:all.slice(0,120),found:all.length,warnings};
   }
 
   async function testUrl(url) {
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),7000);
     const started=performance.now();
+    const local=new URL(url,location.href).origin===location.origin;
     try{
-      const same=new URL(url,location.href).origin===location.origin;
-      const response=await fetch(url,{method:'GET',mode:same?'same-origin':'no-cors',cache:'no-store',signal:controller.signal});
-      return {url,ok:same?response.ok:true,status:same?response.status:'OK',ms:Math.round(performance.now()-started)};
-    }catch(error){return {url,ok:false,status:error?.name==='AbortError'?'TIMEOUT':'BŁĄD',ms:Math.round(performance.now()-started)};}
+      const response=await fetch(url,{method:'GET',mode:local?'same-origin':'no-cors',cache:'no-store',signal:controller.signal});
+      const opaque=response.type==='opaque'||response.status===0;
+      // An opaque response only means the request completed, not HTTP 200.
+      return {url,ok:opaque||response.ok,status:opaque?'NIEWERYF.':response.status,verified:!opaque,local,ms:Math.round(performance.now()-started)};
+    }catch(error){return {url,ok:false,status:error?.name==='AbortError'?'TIMEOUT':'BŁĄD',verified:false,local,ms:Math.round(performance.now()-started)};}
     finally{clearTimeout(timer);}
   }
 
@@ -1219,16 +1231,236 @@
     connect.onclick=()=>run('connect'); test.onclick=()=>run('test');
   }
 
-  async function renderLinks(body) {
-    body.innerHTML=`<div class="matt-center-note"><strong>TEST LINKÓW</strong><p>Sprawdza linki i grafiki wykryte na stronie oraz w CMS. Zewnętrzne serwisy są testowane bez odczytywania ich treści.</p></div><div class="matt-link-actions"><button class="matt-primary" data-run-link-test>URUCHOM TEST</button><span data-link-status>${linkResults.length?`Ostatni test: ${linkResults.length} adresów`:'Test nie był jeszcze uruchamiany.'}</span></div><div class="matt-link-results" data-link-results>${renderLinkResultsHtml()}</div>`;
-    $('[data-run-link-test]',body).onclick=async e=>{
-      const btn=e.currentTarget,status=$('[data-link-status]',body),out=$('[data-link-results]',body);btn.disabled=true;btn.textContent='TESTOWANIE…';const links=await collectLinks();linkResults=[];
-      let index=0;const worker=async()=>{while(index<links.length){const i=index++;linkResults[i]=await testUrl(links[i]);status.textContent=`Sprawdzono ${linkResults.filter(Boolean).length}/${links.length}`;out.innerHTML=renderLinkResultsHtml();}};
-      await Promise.all(Array.from({length:Math.min(6,links.length||1)},worker));btn.disabled=false;btn.textContent='URUCHOM TEST PONOWNIE';status.textContent=`Gotowe: ${linkResults.filter(x=>x.ok).length} OK, ${linkResults.filter(x=>!x.ok).length} problemów.`;out.innerHTML=renderLinkResultsHtml();await buildAlerts();updateToolbarAlertBadge();
-    };
+  const LINK_TEST_PAGE_SIZE=15;
+  let linkTestState={phase:'idle',total:0,found:0,completedAt:null,warnings:[],error:''};
+  let linkTestView={filter:'all',scope:'all',search:'',page:1};
+  let refreshMountedLinkPanel=null;
+
+  function linkResultKind(result) {
+    return result.ok===false?'bad':result.verified===false||result.status==='OK'?'external':'good';
+  }
+  function linkResultLabel(result) {
+    const kind=linkResultKind(result);
+    if(kind==='good')return {title:'Działa',detail:'HTTP '+result.status,icon:'✓'};
+    if(kind==='external')return {title:'Niezweryfikowany',detail:'Kod HTTP niedostępny',icon:'↗'};
+    if(result.status==='TIMEOUT')return {title:'Przekroczony czas',detail:'Limit 7 sekund',icon:'!'};
+    if(result.status==='BŁĄD')return {title:'Błąd połączenia',detail:'Sieć, CORS lub blokada',icon:'!'};
+    if(Number(result.status)===404)return {title:'Nie znaleziono',detail:'HTTP 404',icon:'!'};
+    if(Number(result.status)===403)return {title:'Brak dostępu',detail:'HTTP 403',icon:'!'};
+    if(Number(result.status)>=500)return {title:'Błąd serwera',detail:'HTTP '+result.status,icon:'!'};
+    return {title:'Problem',detail:'HTTP '+result.status,icon:'!'};
+  }
+  function linkIsLocal(r) {
+    if(typeof r.local==='boolean')return r.local;
+    try{return new URL(r.url,location.href).origin===location.origin;}catch(_){return false;}
+  }
+  function linkResultCounts(rows=linkResults.filter(Boolean)) {
+    const counts={all:rows.length,good:0,external:0,bad:0};
+    rows.forEach(r=>counts[linkResultKind(r)]++);
+    return counts;
+  }
+  function linkFilteredRows() {
+    const needle=linkTestView.search.trim().toLocaleLowerCase('pl');
+    const order={bad:0,good:1,external:2};
+    return linkResults.filter(Boolean).filter(r=>{
+      const kind=linkResultKind(r),label=linkResultLabel(r);
+      return (linkTestView.filter==='all'||linkTestView.filter===kind)&&
+        (linkTestView.scope==='all'||(linkTestView.scope==='local')===linkIsLocal(r))&&
+        (!needle||[r.url,r.status,label.title,label.detail,linkIsLocal(r)?'wewnętrzny':'zewnętrzny'].join(' ').toLocaleLowerCase('pl').includes(needle));
+    }).sort((a,b)=>order[linkResultKind(a)]-order[linkResultKind(b)]);
+  }
+  function safeLinkHref(raw) {
+    try{const u=new URL(raw,location.href);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:'';}catch(_){return '';}
   }
 
-  function renderLinkResultsHtml(){return linkResults.length?linkResults.filter(Boolean).map(r=>`<article class="${r.ok?'ok':'bad'}"><span>${r.ok?'✓':'!'}</span><div><strong>${esc(r.status)}</strong><p>${esc(r.url)}</p></div><time>${r.ms} ms</time></article>`).join(''):'<div class="matt-center-empty">Brak wyników.</div>';}
+  function renderLinkResultsHtml(rows) {
+    if(!rows.length)return '<div class="mlt-empty"><strong>'+(
+      linkTestState.phase==='idle'?'Uruchom test, aby zobaczyć wyniki.':
+      ['collecting','running'].includes(linkTestState.phase)?'Oczekiwanie na pasujące wyniki…':
+      !linkResults.filter(Boolean).length?'Brak sprawdzonych adresów.':'Nie znaleziono adresów pasujących do filtrów.'
+    )+'</strong></div>';
+    return '<table class="mlt-table"><thead><tr><th scope="col">Wynik</th><th scope="col">Adres URL</th><th scope="col">Czas</th><th scope="col">Akcje</th></tr></thead><tbody>'+rows.map(r=>{
+      const kind=linkResultKind(r),label=linkResultLabel(r),href=safeLinkHref(r.url);
+      const idx=linkResults.indexOf(r);
+      return `<tr class="mlt-row-${kind}"><td class="mlt-status-cell"><div class="mlt-result-badge ${kind}"><span aria-hidden="true">${label.icon}</span>${esc(label.title)}</div><small>${esc(label.detail)}</small></td>
+        <td class="mlt-url-cell"><div class="mlt-url">${esc(r.url)}</div><span class="mlt-scope">${linkIsLocal(r)?'Wewnętrzny':'Zewnętrzny'}</span></td>
+        <td class="mlt-time"><span>${Number.isFinite(r.ms)?Math.max(0,Math.round(r.ms))+' ms':'—'}</span></td>
+        <td class="mlt-actions-cell"><button type="button" class="mlt-copy" data-link-copy="${idx}" aria-label="Kopiuj adres" title="Kopiuj adres">Kopiuj</button>
+        ${href?`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="Otwórz adres w nowej karcie" title="Otwórz adres w nowej karcie">↗</a>`:''}</td></tr>`;
+    }).join('')+'</tbody></table>';
+  }
+
+  function notifyLinkPanel() { if(refreshMountedLinkPanel)refreshMountedLinkPanel(); }
+
+  async function runLinkDiagnostics() {
+    if(['collecting','running'].includes(linkTestState.phase))return;
+    linkTestView={filter:'all',scope:'all',search:'',page:1};
+    linkResults=[];
+    linkTestState={phase:'collecting',total:0,found:0,completedAt:null,warnings:[],error:''};
+    notifyLinkPanel();
+    try{
+      const {urls,found,warnings}=await collectLinks();
+      Object.assign(linkTestState,{phase:'running',total:urls.length,found,warnings});
+      notifyLinkPanel();
+      let index=0;
+      const worker=async()=>{
+        while(index<urls.length){
+          const i=index++;
+          linkResults[i]=await testUrl(urls[i]);
+          notifyLinkPanel();
+        }
+      };
+      await Promise.all(Array.from({length:Math.min(6,urls.length||1)},worker));
+      linkTestState.phase='done';
+      linkTestState.completedAt=Date.now();
+    }catch(error){
+      linkTestState.phase='error';
+      linkTestState.error=error?.message||'Nie udało się ukończyć testu.';
+    }finally{
+      notifyLinkPanel();
+    }
+    // A failed alert refresh must not leave the test disabled.
+    try{await buildAlerts();updateToolbarAlertBadge();}catch(_){}
+  }
+
+  async function renderLinks(body) {
+    body.innerHTML=`<style>
+      .matt-link-diagnostics{box-sizing:border-box;display:grid;gap:14px;color:#f4f4f6;min-width:0;font:inherit}
+      .matt-link-diagnostics *{box-sizing:border-box}
+      .matt-link-diagnostics button,.matt-link-diagnostics select,.matt-link-diagnostics input{font-family:inherit}
+      .matt-link-diagnostics h2,.matt-link-diagnostics p{margin:0}
+      .matt-link-diagnostics .mlt-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 18px;background:linear-gradient(115deg,#251b20,#191a1f 65%);border:1px solid #39333a;border-radius:12px}
+      .matt-link-diagnostics .mlt-head h2{color:#f7f5f6;font-size:23px;line-height:1.2;font-weight:800;margin-bottom:5px}
+      .matt-link-diagnostics .mlt-head p{color:#b0adb5;font-size:13px;line-height:1.55;max-width:760px}
+      .matt-link-diagnostics .mlt-run{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:10px 15px;border-radius:8px;border:1px solid #ff525d;background:linear-gradient(135deg,#f1434d,#d82331);color:white;font-size:13px;font-weight:800;white-space:normal;cursor:pointer}
+      .matt-link-diagnostics .mlt-run:disabled{opacity:.55;cursor:wait}
+      .matt-link-diagnostics .mlt-progress{display:grid;gap:8px;padding:12px 15px;border:1px solid #34353d;background:#18191e;border-radius:10px}
+      .matt-link-diagnostics .mlt-progress-label{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;color:#d9d9df;font-size:13px}
+      .matt-link-diagnostics .mlt-progress-label strong{font-size:13px;color:#fff}
+      .matt-link-diagnostics .mlt-track{height:6px;border-radius:8px;background:#32333a;overflow:hidden}
+      .matt-link-diagnostics .mlt-bar{display:block;height:100%;width:0%;border-radius:8px;background:#fb4854;transition:width .18s ease}
+      .matt-link-diagnostics .mlt-bar[data-complete=true]{background:#40c985}
+      .matt-link-diagnostics .mlt-status-note{font-size:12px;color:#aeabb5;line-height:1.5}
+      .matt-link-diagnostics .mlt-warning{font-size:12px;color:#ffd99a;padding:10px 13px;border:1px solid #65502f;border-radius:8px;background:#2c241b;overflow-wrap:anywhere}
+      .matt-link-diagnostics .mlt-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+      .matt-link-diagnostics .mlt-stat{display:flex;align-items:center;gap:12px;min-width:0;text-align:left;padding:13px 15px;border:1px solid #363640;border-radius:11px;background:#191a20;cursor:pointer;color:#f3f4f6;transition:background .15s,border .15s}
+      .matt-link-diagnostics .mlt-stat:hover{background:#24252c}
+      .matt-link-diagnostics .mlt-stat[aria-pressed=true]{border-color:#e34d59;background:#2a1e24;box-shadow:inset 0 0 0 1px #e34d5933}
+      .matt-link-diagnostics .mlt-stat-icon{display:grid;place-items:center;flex:0 0 35px;width:35px;height:35px;background:#30313a;border-radius:9px;color:#c5c6d0;font-size:19px;font-weight:700}
+      .matt-link-diagnostics .mlt-stat[data-link-filter=good] .mlt-stat-icon{background:#18392c;color:#68e4a6}
+      .matt-link-diagnostics .mlt-stat[data-link-filter=bad] .mlt-stat-icon{background:#47232b;color:#ff8b95}
+      .matt-link-diagnostics .mlt-stat[data-link-filter=external] .mlt-stat-icon{background:#233441;color:#9acbff}
+      .matt-link-diagnostics .mlt-stat-label{color:#c6c3cc;display:block;font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+      .matt-link-diagnostics .mlt-stat strong{font-size:27px;font-weight:800;color:#fff;line-height:1.05;display:block;margin:3px 0 0;font-variant-numeric:tabular-nums}
+      .matt-link-diagnostics .mlt-result-panel{border:1px solid #34353d;border-radius:12px;background:#15161a;overflow:hidden;min-width:0}
+      .matt-link-diagnostics .mlt-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid #34353d}
+      .matt-link-diagnostics .mlt-toolbar label{font-size:12px;color:#c8c5ce}
+      .matt-link-diagnostics .mlt-search{flex:1;min-width:min(100%,210px);display:flex;align-items:center;gap:8px}
+      .matt-link-diagnostics .mlt-search input,.matt-link-diagnostics .mlt-toolbar select{border:1px solid #3c3d47;border-radius:7px;background:#1e1f25;color:#f3f4f6;padding:10px 11px;font-size:13px;min-height:38px;min-width:0;max-width:100%}
+      .matt-link-diagnostics .mlt-search input{flex:1;width:100%}
+      .matt-link-diagnostics .mlt-search input::placeholder{color:#aaa7b0}
+      .matt-link-diagnostics .mlt-scope-filter{display:flex;gap:8px;align-items:center}
+      .matt-link-diagnostics .mlt-table{width:100%;border-collapse:collapse;table-layout:fixed;margin:0;font-size:13px;color:#f4f4f6;background:transparent}
+      .matt-link-diagnostics .mlt-table th{text-align:left;font-size:11px;letter-spacing:.5px;text-transform:uppercase;font-weight:700;color:#aba9b4;background:#202128;padding:10px 13px;border:0;border-bottom:1px solid #34353d}
+      .matt-link-diagnostics .mlt-table th:first-child{width:190px}
+      .matt-link-diagnostics .mlt-table th:nth-child(3){width:95px}
+      .matt-link-diagnostics .mlt-table th:last-child{width:116px}
+      .matt-link-diagnostics .mlt-table td{padding:10px 13px;border:0;border-bottom:1px solid #2e3037;text-align:left;vertical-align:middle;line-height:1.42;background:transparent;overflow-wrap:anywhere}
+      .matt-link-diagnostics .mlt-table tr:last-child td{border-bottom:0}
+      .matt-link-diagnostics .mlt-table tbody tr:hover{background:#22232a}
+      .matt-link-diagnostics .mlt-table .mlt-row-bad{background:#291d23}
+      .matt-link-diagnostics .mlt-table .mlt-row-bad td:first-child{box-shadow:inset 3px 0 #f35b66}
+      .matt-link-diagnostics .mlt-table .mlt-row-bad:hover{background:#342127}
+      .matt-link-diagnostics .mlt-result-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 7px;border-radius:6px;color:#a6e8c4;background:#203d30;max-width:100%;white-space:normal}
+      .matt-link-diagnostics .mlt-result-badge.bad{color:#ffb1b8;background:#47262e}
+      .matt-link-diagnostics .mlt-result-badge.external{color:#a7d0fb;background:#263a49}
+      .matt-link-diagnostics .mlt-status-cell small{display:block;color:#a8a6b0;font-size:11px;line-height:1.35;margin-top:4px}
+      .matt-link-diagnostics .mlt-url{font-size:13px;font-weight:600;line-height:1.45;color:#efeff2;overflow-wrap:anywhere;word-break:normal;text-align:left}
+      .matt-link-diagnostics .mlt-scope{font-size:11px;color:#a8a6b0;display:block;margin-top:3px}
+      .matt-link-diagnostics .mlt-time{font-variant-numeric:tabular-nums;color:#d4d2da;font-size:12px;white-space:nowrap}
+      .matt-link-diagnostics .mlt-actions-cell{white-space:nowrap}
+      .matt-link-diagnostics .mlt-actions-cell button,.matt-link-diagnostics .mlt-actions-cell a,.matt-link-diagnostics .mlt-pager button{display:inline-flex;align-items:center;justify-content:center;min-height:29px;padding:5px 8px;line-height:1.2;text-transform:none;font-weight:650;font-size:11px;border:1px solid #41424c;border-radius:6px;background:#22242b;color:#dfdfe5;text-decoration:none;cursor:pointer}
+      .matt-link-diagnostics .mlt-actions-cell a{margin-left:4px;font-size:16px;min-width:28px}
+      .matt-link-diagnostics .mlt-actions-cell button:hover,.matt-link-diagnostics .mlt-actions-cell a:hover,.matt-link-diagnostics .mlt-pager button:hover{border-color:#f15a65;color:white;background:#2c232a}
+      .matt-link-diagnostics .mlt-pager{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:11px 14px;gap:8px;border-top:1px solid #34353d;color:#bbb9c3;font-size:12px}
+      .matt-link-diagnostics .mlt-pager .mlt-page-controls{display:flex;align-items:center;gap:8px}
+      .matt-link-diagnostics .mlt-pager button:disabled{opacity:.35;cursor:default}
+      .matt-link-diagnostics .mlt-empty{padding:36px 16px;text-align:center;color:#a7a5af;font-size:13px}
+      .matt-link-diagnostics .mlt-about{font-size:12px;color:#a8a6b0;line-height:1.55}
+      .matt-link-diagnostics [hidden]{display:none!important}
+      .matt-link-diagnostics button:focus-visible,.matt-link-diagnostics input:focus-visible,.matt-link-diagnostics select:focus-visible,.matt-link-diagnostics a:focus-visible{outline:2px solid #f88188;outline-offset:2px}
+      @media(max-width:850px){.matt-link-diagnostics .mlt-stat{padding:11px;gap:8px}.matt-link-diagnostics .mlt-stat-icon{width:30px;height:30px;flex-basis:30px;font-size:16px}.matt-link-diagnostics .mlt-stat strong{font-size:24px}.matt-link-diagnostics .mlt-table th:first-child{width:160px}.matt-link-diagnostics .mlt-table th:nth-child(3){width:75px}.matt-link-diagnostics .mlt-table th:last-child{width:100px}.matt-link-diagnostics .mlt-table td,.matt-link-diagnostics .mlt-table th{padding:9px}}
+      @media(max-width:620px){.matt-link-diagnostics .mlt-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.matt-link-diagnostics .mlt-head{padding:14px}.matt-link-diagnostics .mlt-run{width:100%}.matt-link-diagnostics .mlt-table,.matt-link-diagnostics .mlt-table tbody{display:block;width:100%}.matt-link-diagnostics .mlt-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.matt-link-diagnostics .mlt-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px 12px;border-bottom:1px solid #30313a}.matt-link-diagnostics .mlt-table tbody tr:last-child{border-bottom:0}.matt-link-diagnostics .mlt-table td{display:block;padding:0;border:0}.matt-link-diagnostics .mlt-table .mlt-row-bad{box-shadow:inset 3px 0 #f35b66}.matt-link-diagnostics .mlt-table .mlt-row-bad td:first-child{box-shadow:none}.matt-link-diagnostics .mlt-url-cell{grid-column:1/-1;grid-row:2}.matt-link-diagnostics .mlt-time{grid-column:2;grid-row:1;align-self:start;padding:4px 0}.matt-link-diagnostics .mlt-actions-cell{grid-column:1/-1;grid-row:3}.matt-link-diagnostics .mlt-scope-filter{width:100%}.matt-link-diagnostics .mlt-scope-filter select{flex:1}.matt-link-diagnostics .mlt-pager{justify-content:center}.matt-link-diagnostics .mlt-about{font-size:11.5px}}
+    </style>
+    <section class="matt-link-diagnostics" aria-label="Test linków">
+      <header class="mlt-head"><div><h2>TEST LINKÓW</h2><p>Sprawdź dostępność adresów i grafik wykrytych na aktualnej stronie, w CMS i eventach.</p></div><button type="button" class="mlt-run" data-run-link-test>⟳ URUCHOM TEST</button></header>
+      <div class="mlt-progress">
+        <div class="mlt-progress-label"><strong data-link-status role="status" aria-live="polite">Test nie był jeszcze uruchamiany.</strong><span data-link-total></span></div>
+        <div class="mlt-track" role="progressbar" aria-label="Postęp testowania" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="mlt-bar" data-link-progress></span></div>
+        <div class="mlt-status-note" data-link-last>Wyniki są dostępne w tej sesji.</div>
+      </div>
+      <div class="mlt-warning" data-link-warning role="status" hidden></div>
+      <div class="mlt-stats" aria-label="Filtr wyników testu">
+        ${[
+          ['all','≡','Sprawdzone'],
+          ['bad','!','Problemy'],
+          ['good','✓','Potwierdzone OK'],
+          ['external','↗','Niezweryfikowane']
+        ].map(([filter,icon,label])=>`<button type="button" class="mlt-stat" data-link-filter="${filter}" aria-pressed="${filter===linkTestView.filter}"><span class="mlt-stat-icon" aria-hidden="true">${icon}</span><span><span class="mlt-stat-label">${label}</span><strong data-link-count="${filter}">0</strong></span></button>`).join('')}
+      </div>
+      <div class="mlt-result-panel">
+        <div class="mlt-toolbar"><label class="mlt-search"><span>⌕</span><input type="search" data-link-search placeholder="Szukaj adresu, domeny lub kodu HTTP…" aria-label="Szukaj wyników testu linków" value="${esc(linkTestView.search)}"></label><label class="mlt-scope-filter">Typ adresu <select data-link-scope aria-label="Typ adresu"><option value="all">Wszystkie</option><option value="local">Wewnętrzne</option><option value="external">Zewnętrzne</option></select></label></div>
+        <div data-link-results></div>
+        <div class="mlt-pager"><span data-link-range>0 wyników</span><div class="mlt-page-controls"><button type="button" data-link-prev>← Poprzednia</button><span data-link-page>1 / 1</span><button type="button" data-link-next>Następna →</button></div></div>
+      </div>
+      <p class="mlt-about">Problemy są wyświetlane na początku. Kliknij kartę statusu, aby zawęzić wyniki. Adresy zewnętrzne mogą ukrywać kod HTTP, dlatego „Niezweryfikowane” nie oznacza potwierdzonego HTTP 200. Jednorazowy test obejmuje maksymalnie 120 wykrytych adresów.</p>
+    </section>`;
+    const root=$('.matt-link-diagnostics',body);
+    const search=$('[data-link-search]',root),scope=$('[data-link-scope]',root);
+    const run=$('[data-run-link-test]',root),prev=$('[data-link-prev]',root),next=$('[data-link-next]',root);
+    const draw=()=>{
+      if(!root.isConnected)return;
+      const counts=linkResultCounts();
+      const busy=['collecting','running'].includes(linkTestState.phase);
+      const {phase,total,found,completedAt,warnings,error}=linkTestState;
+      run.disabled=busy;
+      run.textContent=busy?'⟳ TESTOWANIE…':phase==='idle'?'⟳ URUCHOM TEST':'⟳ URUCHOM TEST PONOWNIE';
+      $('[data-link-status]',root).textContent=phase==='collecting'?'Wyszukiwanie adresów…':phase==='running'?'Test w toku':phase==='done'?(counts.bad?'Test ukończony · wykryto problemy':'Test ukończony · brak wykrytych problemów'):phase==='error'?'Test przerwany':'Test nie był jeszcze uruchamiany.';
+      $('[data-link-total]',root).textContent=phase==='idle'?'':counts.all+' / '+total+' sprawdzonych';
+      const progress=phase==='done'?100:total?Math.round(counts.all/total*100):0;
+      const bar=$('[data-link-progress]',root);bar.style.width=progress+'%';bar.dataset.complete=String(phase==='done'&&counts.bad===0);bar.parentElement.setAttribute('aria-valuenow',String(progress));
+      $('[data-link-last]',root).textContent=completedAt?'Ostatni test: '+fmt(completedAt):busy?'Sprawdzanie adresów równolegle.':'Wyniki są dostępne w tej sesji.';
+      const notes=[...warnings];
+      if(found>total)notes.push('Wykryto '+found+' adresów. Ten test obejmuje pierwsze '+total+'.');
+      if(error)notes.unshift(error);
+      const warning=$('[data-link-warning]',root);warning.hidden=!notes.length;warning.textContent=notes.join(' ');
+      $$('[data-link-count]',root).forEach(el=>el.textContent=String(counts[el.dataset.linkCount]));
+      $$('[data-link-filter]',root).forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.linkFilter===linkTestView.filter)));
+      if(search.value!==linkTestView.search)search.value=linkTestView.search;
+      scope.value=linkTestView.scope;
+      const rows=linkFilteredRows(),pages=Math.max(1,Math.ceil(rows.length/LINK_TEST_PAGE_SIZE));
+      linkTestView.page=Math.min(pages,Math.max(1,linkTestView.page));
+      const start=(linkTestView.page-1)*LINK_TEST_PAGE_SIZE;
+      $('[data-link-results]',root).innerHTML=renderLinkResultsHtml(rows.slice(start,start+LINK_TEST_PAGE_SIZE));
+      $('[data-link-range]',root).textContent=rows.length?(start+1)+'–'+Math.min(start+LINK_TEST_PAGE_SIZE,rows.length)+' z '+rows.length+' wyników':'0 wyników';
+      $('[data-link-page]',root).textContent=linkTestView.page+' / '+pages;
+      prev.disabled=linkTestView.page<=1;next.disabled=linkTestView.page>=pages;
+    };
+    refreshMountedLinkPanel=draw;
+    run.onclick=()=>runLinkDiagnostics();
+    $$('[data-link-filter]',root).forEach(btn=>btn.onclick=()=>{linkTestView.filter=btn.dataset.linkFilter;linkTestView.page=1;draw();});
+    search.oninput=()=>{linkTestView.search=search.value;linkTestView.page=1;draw();};
+    scope.onchange=()=>{linkTestView.scope=scope.value;linkTestView.page=1;draw();};
+    prev.onclick=()=>{if(linkTestView.page>1){linkTestView.page--;draw();}};
+    next.onclick=()=>{linkTestView.page++;draw();};
+    root.addEventListener('click',async event=>{
+      const btn=event.target.closest('[data-link-copy]');if(!btn||!root.contains(btn))return;
+      const result=linkResults[Number(btn.dataset.linkCopy)];if(!result)return;
+      try{await navigator.clipboard.writeText(result.url);toast('Skopiowano adres linku.');}
+      catch(_){toast('Nie udało się skopiować automatycznie. Możesz zaznaczyć adres w tabeli.','error');}
+    });
+    draw();
+  }
 
   async function runIntegrityCheck() {
     const issues=[];
