@@ -14,10 +14,11 @@ const selfValid=id=>valid(id)&&id!==0;
 const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const order=['Discord','Transmisja','Ogólne','Eventy','Bonus'];
 const categoryLabel={Discord:'Discord',Transmisja:'Transmisje',Ogólne:'Obowiązki ogólne',Eventy:'Eventy',Bonus:'Wspólny bonus'};
-const categories=id=>order.map(cat=>({cat,label:categoryLabel[cat],max:window.bonusTasks.filter(t=>t[0]===cat).reduce((n,t)=>n+t[2][id],0)}));
+const tasksFor=id=>window.MattBonusCriteria.forRole(id);
+const categories=id=>order.map(cat=>({cat,label:categoryLabel[cat],max:tasksFor(id).filter(t=>t[0]===cat).reduce((n,t)=>n+t[2][id],0)}));
 const points=id=>valid(id)?categories(id).map(c=>`<div class="ms-point"><span>${c.label}</span><b>${c.max} pkt</b><i aria-hidden="true"><em style="width:${c.max}%"></em></i></div>`).join(''):'';
 const accountPoints=id=>valid(id)?categories(id).map(c=>`<div class="ms-account-point"><span>${c.cat==='Ogólne'?'Ogólne':c.cat==='Bonus'?'Bonus':c.label}</span><b>${c.max} <small>pkt</small></b></div>`).join(''):'';
-const detailed=id=>valid(id)?order.map(cat=>`<section class="ms-detail-group"><h4>${categoryLabel[cat]} · ${categories(id).find(c=>c.cat===cat).max} pkt</h4>${window.bonusTasks.filter(t=>t[0]===cat).map(t=>`<div><span>${escape(t[1])}</span><b>${t[2][id]} pkt</b></div>`).join('')}</section>`).join(''):'';
+const detailed=id=>valid(id)?order.map(cat=>`<section class="ms-detail-group"><h4>${categoryLabel[cat]} · ${categories(id).find(c=>c.cat===cat).max} pkt</h4>${tasksFor(id).filter(t=>t[0]===cat).map(t=>`<div><span>${escape(t[1])}</span><b>${t[2][id]} pkt</b></div>`).join('')}</section>`).join(''):'';
 const style=document.createElement('style');
 style.textContent=`
 #moderatorSpecialtyDialog{box-sizing:border-box;width:min(1140px,96vw);max-height:92vh;margin:auto;padding:clamp(16px,3vw,30px);overflow:auto;background:#111216;color:#f1f1f5;border:1px solid #474751;border-top:3px solid #ff2938;border-radius:16px;box-shadow:0 20px 96px #000b;font-family:inherit}

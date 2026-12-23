@@ -30,3 +30,33 @@ window.bonusTasks = [
   ["Eventy", "Pilnowanie porządku na evencie i zapobieganie toksycznej atmosferze", [3, 2, 2, 6], ["Pilnowanie zasad, uczciwości rozgrywki i dobrej atmosfery podczas eventu.", "Reagowanie na toksyczne zachowania i pomaganie w rozwiązywaniu sporów organizacyjnych."]],
   ["Bonus", "Bonus za samodzielne życie i aktywność społeczności Discord", [10, 10, 10, 10], ["Użytkownicy sami spotykają się na kanałach głosowych, rozmawiają i grają, kiedy Matta nie ma.", "Obecność moderatorów również liczy się do aktywności, ale ich udział nie jest warunkiem. Bonus jest taki sam dla każdego moderatora."]]
 ];
+
+// Schemat 3 dotyczy wyłącznie Koordynatora eventów.
+// Zachowujemy schemat 2 dla pozostałych stanowisk oraz dawnych wyników.
+// Indeks wspólnego bonusu (27) pozostaje stały w każdym schemacie.
+(()=>{
+  const legacy=window.bonusTasks;
+  const limits=[3,3,3,3,3,3, 2,2,1,2,2,1,1,1,2,2,1, 3,4,2,3,2,2,4, 10,10,10,10];
+  const coordinator=legacy.map(([category,title,max,examples],i)=>[
+    category,title,max.map((n,r)=>r===3?limits[i]:n),examples
+  ]);
+  coordinator[24]=["Eventy","Inicjatywa i tworzenie pomysłów na eventy",[0,0,0,10],[
+    "Samodzielne wymyślanie nowych eventów, gier lub formatów zabaw dla społeczności.",
+    "Przygotowanie konkretnych zasad i przedstawienie Mattowi własnej propozycji do uzgodnienia."
+  ]];
+  coordinator[25]=["Eventy","Pozyskiwanie i przygotowanie uczestników",[0,0,0,10],[
+    "Promowanie eventu, zebranie pierwszych uczestników i potwierdzanie ich dostępności.",
+    "Wyjaśnianie zasad oraz pomoc techniczna w przygotowaniu gry, modyfikacji i narzędzi."
+  ]];
+  coordinator[26]=["Eventy","Organizacja i współprowadzenie eventów",[0,0,0,10],[
+    "Samodzielne przygotowanie uzgodnionego eventu i współpraca z Mattem przy jego prowadzeniu.",
+    "Koordynowanie przebiegu, uczestników oraz rozwiązywanie problemów organizacyjnych i technicznych."
+  ]];
+  coordinator.push(["Eventy","Pilnowanie porządku i dobrej atmosfery",[0,0,0,5],[
+    "Pilnowanie zasad, uczciwości rozgrywki i dbanie, aby uczestnicy czuli się komfortowo.",
+    "Spokojne reagowanie na spory i toksyczne zachowania, zapobieganie eskalacji konfliktów."
+  ]]);
+  const versionForRole=role=>role===3?3:2;
+  const forRole=(role,version=versionForRole(role))=>role===3&&version===3?coordinator:legacy;
+  window.MattBonusCriteria={forRole,versionForRole,sharedIndex:27};
+})();

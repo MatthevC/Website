@@ -1,7 +1,9 @@
 (()=>{'use strict';
-const roles=window.MattModeratorRoles.labels, tasks=window.bonusTasks, months=['Styczeń – luty','Marzec – kwiecień','Maj – czerwiec','Lipiec – sierpień','Wrzesień – październik','Listopad – grudzień'];
+const roles=window.MattModeratorRoles.labels, criteria=window.MattBonusCriteria, months=['Styczeń – luty','Marzec – kwiecień','Maj – czerwiec','Lipiec – sierpień','Wrzesień – październik','Listopad – grudzień'];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const schemaVersion=2, conflictIndex=5, sharedIndex=tasks.length-1;
+const conflictIndex=5, sharedIndex=criteria.sharedIndex;
+const tasksFor=(r,v)=>criteria.forRole(r,v);
+const recordVersion=s=>s?.schemaVersion??1;
 const fmt=n=>Number(n).toLocaleString('pl-PL',{maximumFractionDigits:2});
 const conflictScale=max=>[
   [max,'100%','Brak kłótni lub szybka i skuteczna reakcja na wszystkie kłótnie'],
@@ -17,7 +19,7 @@ const communityScale=[
   [2,'Minimalna aktywność: pojedyncze samodzielne spotkania.'],
   [0,'Brak aktywności społeczności pod nieobecność Matta.']
 ];
-const validScore=(i,r,n)=>Number.isFinite(n)&&n>=0&&n<=tasks[i][2][r]&&(i===conflictIndex?conflictScale(tasks[i][2][r]).some(([v])=>v===n):Number.isInteger(n));
+const validScore=(i,r,n,tasks=tasksFor(r))=>Boolean(tasks[i])&&Number.isFinite(n)&&n>=0&&n<=tasks[i][2][r]&&(i===conflictIndex?conflictScale(tasks[i][2][r]).some(([v])=>v===n):Number.isInteger(n));
 // Allow typing either a Polish decimal comma or a decimal point.
 function readScoreField(el){
   const raw=el.value.trim();
@@ -25,7 +27,7 @@ function readScoreField(el){
   if(!/^\d+(?:[.,]\d+)?$/.test(raw))return NaN;
   return Number(raw.replace(',','.'));
 }
-function bindScoreField(el,onChange,getRole){
+function bindScoreField(el,onChange,getRole,tasks){
   el.addEventListener('focus',()=>{
     if(el.value.trim()==='0'){el.dataset.zeroEdit='1';el.value='';}
     else el.select();
@@ -36,13 +38,13 @@ function bindScoreField(el,onChange,getRole){
   });
   el.addEventListener('blur',()=>{
     const n=readScoreField(el);
-    if(validScore(Number(el.dataset.score),getRole(),n))el.value=fmt(n);
+    if(validScore(Number(el.dataset.score),getRole(),n,tasks))el.value=fmt(n);
     delete el.dataset.zeroEdit;
     onChange();
   });
 }
 const legacyTitles={0:'Dostępność i aktywne wsparcie społeczności na Discordzie',1:'Pomoc użytkownikom na Discordzie',5:'Ugaszanie kłótni i drażliwych tematów na Discordzie',27:'Bonus za aktywność na Discordzie'};
-const amount=n=>n>=90?200:n>=75?100:n>=50?50:0;const now=new Date(), plParts=()=>Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Warsaw",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value])), current=plParts().year+'-'+(Math.floor((Number(plParts().month)-1)/2)+1);let period=current,tab='mine',uid,admin,api,dialog,accounts=[],selected='',role=0,scope='period',year=now.getFullYear();
+const amount=n=>n>=90?200:n>=75?100:n>=50?50:0;const now=new Date(), plParts=()=>Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Warsaw",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value])), current=plParts().year+'-'+(Math.floor((Number(plParts().month)-1)/2)+1);let period=current,tab='mine',uid,admin,api,dialog,accounts=[],selected='',scope='period',year=now.getFullYear();
 const label=p=>months[Number(p.split('-')[1])-1]+' '+p.split('-')[0];
 const activePeriod=current<'2027-1'?'2027-1':current;
 const validPeriod=p=>typeof p==='string' && /^\d{4}-[1-6]$/.test(p) && p>='2027-1' && p<=activePeriod;
@@ -206,7 +208,8 @@ $('byear').onchange=e=>{chosenYear=e.target.value;period='';render();};$('bperio
 if(!period&&!isRank){$('bbody').innerHTML=empty(admin&&['admin','delivery'].includes(tab)?'Pierwszy okres rozliczeniowy rozpocznie się 1 marca 2027 r.':'Nie masz jeszcze opublikowanych ocen. System premiowy startuje 1 stycznia 2027 r.','📅');return;}}
 await content($('bbody'));}catch(e){if(version===renderVersion)$('bbody').textContent='Błąd: '+e.message;}}
 function action(id,fn){$(id).onclick=async()=>{const b=$(id);b.disabled=true;try{await fn();await render();}catch(e){alert(e.message);b.disabled=false;}};}
-function taskRows(r,s=[],edit=false,{sharedLocked=false,legacy=false}={}){
+function taskRows(r,s=[],edit=false,{sharedLocked=false,version=criteria.versionForRole(r),legacy=version<2}={}){
+  const tasks=tasksFor(r,version);
   const cats=[...new Set(tasks.map(t=>t[0]))];
   if(edit){cats.splice(cats.indexOf('Bonus'),1);cats.unshift('Bonus');}
   return cats.map(cat=>{
@@ -219,7 +222,7 @@ function taskRows(r,s=[],edit=false,{sharedLocked=false,legacy=false}={}){
       const isConflict=i===conflictIndex&&!old,isShared=i===sharedIndex&&!old;
       let control;
       if(edit){
-        const chosen=isConflict?(validScore(i,r,value)?fmt(value):''):fmt(value??0);
+        const chosen=validScore(i,r,value,tasks)?fmt(value):'';
         const permitted=isConflict?conflictScale(limit).map(([v])=>v).sort((a,b)=>a-b).map(fmt).join(' · '):'';
         control=`<input type="text" inputmode="${isConflict?'decimal':'numeric'}" autocomplete="off" spellcheck="false" aria-label="${esc(title)}" ${isConflict?'aria-describedby="bscoreHint'+i+'"':''} id="score${i}" data-score="${i}" value="${esc(chosen)}" ${isShared&&sharedLocked?'disabled':''}>${isConflict?`<small class="bscore-hint" id="bscoreHint${i}">Dozwolone: ${esc(permitted)}</small>`:''}`;
       }else{
@@ -232,7 +235,7 @@ function taskRows(r,s=[],edit=false,{sharedLocked=false,legacy=false}={}){
 }
 const empty=(msg,icon='📋')=>`<div class="bempty"><span>${icon}</span>${esc(msg)}</div>`;
 async function content(body){if(tab==='general'){if(generalRole===null)generalRole=window.MattModeratorRoles.own??0;body.innerHTML='<section class="btiersection" aria-label="Progi premiowe"><h3>Progi premiowe</h3><p>Wysokość premii za zdobyte punkty w okresie rozliczeniowym.</p><div class="btiergrid"><div class="btier gold"><span class="btiericon" aria-hidden="true">🏆</span><span class="btiername">Złoty</span><strong>200 zł</strong><span class="btierpoints">90–100 pkt</span></div><div class="btier silver"><span class="btiericon" aria-hidden="true">🥈</span><span class="btiername">Srebrny</span><strong>100 zł</strong><span class="btierpoints">od 75 do poniżej 90 pkt</span></div><div class="btier bronze"><span class="btiericon" aria-hidden="true">🥉</span><span class="btiername">Brązowy</span><strong>50 zł</strong><span class="btierpoints">od 50 do poniżej 75 pkt</span></div><div class="btier none"><span class="btiericon" aria-hidden="true">—</span><span class="btiername">Bez premii</span><strong>0 zł</strong><span class="btierpoints">poniżej 50 pkt</span></div></div></section><select id="br">'+opts(roles.map((r,i)=>[i,r]),generalRole)+'</select><p class="btip">Każda rola ma 90 pkt za obowiązki oraz do 10 pkt wspólnego bonusu. W zwykłych kryteriach 0 pkt oznacza brak realizacji, maksymalna ocena oznacza regularne i rzetelne wykonywanie zadania, a oceny pośrednie odpowiadają stopniowi realizacji. Konflikty i bonus mają osobne zasady.</p>'+taskRows(generalRole);$('br').onchange=e=>{generalRole=+e.target.value;render();};return;}
-if(tab==='mine'||tab==='claim'){const s=await get('bonus_results',key());if(!s?.published){body.innerHTML=empty('Brak zatwierdzonej oceny w tym okresie.','📊');return;}if(tab==='mine'){body.innerHTML=`${stats(s.total)}<p class="btip"><strong>Stanowisko w tym okresie: </strong>${esc(roles[s.role]||'Moderator')}</p><h3>Wyniki według kategorii</h3>${s.total<25?warning:''}${s.schemaVersion!==schemaVersion?'<p class="btip">Ocena według poprzednich zasad obowiązujących w momencie publikacji.</p>':''}${taskRows(s.role,s.scores,false,{legacy:s.schemaVersion!==schemaVersion})}`;return;}const claim=await get('bonus_claims',key()), delivery=await get('bonus_codes',key());if(delivery){body.innerHTML=`<h3>Twoja nagroda jest gotowa!</h3><p>${esc(claim?.reward)} · ${amount(s.total)} zł</p><pre style="white-space:pre-wrap">${esc(delivery.codes)}</pre><p>${esc(delivery.instructions)}</p><button id="copyCode">Kopiuj kody</button>`;$('copyCode').onclick=()=>navigator.clipboard.writeText(delivery.codes);return;}if(claim){body.textContent='Wybrano: '+claim.reward+' — oczekuje na przekazanie kodu.';return;}if(!amount(s.total)){body.textContent='Brak premii do odbioru.';return;}if(expired(period,15)){body.textContent='Termin wyboru nagrody minął. Skontaktuj się z administratorem w razie problemów.';return;}body.innerHTML=`${stats(s.total)}<h3>Wybierz swoją nagrodę</h3><div class="brewards">${(await catalog()).map((x,i)=>`<label class="breward"><span aria-hidden="true">${/steam/i.test(x)?'🎮':/pyszne/i.test(x)?'🍕':/empik/i.test(x)?'📚':/media/i.test(x)?'🎧':/sizeer/i.test(x)?'👟':/paysafe/i.test(x)?'💳':'🎁'}</span><strong>${esc(x)}</strong><input type="radio" name="breward" value="${esc(x)}" ${i===0?'checked':''}></label>`).join('')}</div><button class="primary" id="claim">Zgłoś odbiór</button>`;action('claim',()=>{if(expired(period,15))throw Error('Termin wyboru nagrody minął.');return put('bonus_claims',key(),{uid,period,reward:dialog.querySelector('input[name=breward]:checked').value});});return;}
+if(tab==='mine'||tab==='claim'){const s=await get('bonus_results',key());if(!s?.published){body.innerHTML=empty('Brak zatwierdzonej oceny w tym okresie.','📊');return;}if(tab==='mine'){body.innerHTML=`${stats(s.total)}<p class="btip"><strong>Stanowisko w tym okresie: </strong>${esc(roles[s.role]||'Moderator')}</p><h3>Wyniki według kategorii</h3>${s.total<25?warning:''}${recordVersion(s)!==criteria.versionForRole(s.role)?'<p class="btip">Ocena według poprzednich zasad obowiązujących w momencie publikacji.</p>':''}${taskRows(s.role,s.scores,false,{version:recordVersion(s)})}`;return;}const claim=await get('bonus_claims',key()), delivery=await get('bonus_codes',key());if(delivery){body.innerHTML=`<h3>Twoja nagroda jest gotowa!</h3><p>${esc(claim?.reward)} · ${amount(s.total)} zł</p><pre style="white-space:pre-wrap">${esc(delivery.codes)}</pre><p>${esc(delivery.instructions)}</p><button id="copyCode">Kopiuj kody</button>`;$('copyCode').onclick=()=>navigator.clipboard.writeText(delivery.codes);return;}if(claim){body.textContent='Wybrano: '+claim.reward+' — oczekuje na przekazanie kodu.';return;}if(!amount(s.total)){body.textContent='Brak premii do odbioru.';return;}if(expired(period,15)){body.textContent='Termin wyboru nagrody minął. Skontaktuj się z administratorem w razie problemów.';return;}body.innerHTML=`${stats(s.total)}<h3>Wybierz swoją nagrodę</h3><div class="brewards">${(await catalog()).map((x,i)=>`<label class="breward"><span aria-hidden="true">${/steam/i.test(x)?'🎮':/pyszne/i.test(x)?'🍕':/empik/i.test(x)?'📚':/media/i.test(x)?'🎧':/sizeer/i.test(x)?'👟':/paysafe/i.test(x)?'💳':'🎁'}</span><strong>${esc(x)}</strong><input type="radio" name="breward" value="${esc(x)}" ${i===0?'checked':''}></label>`).join('')}</div><button class="primary" id="claim">Zgłoś odbiór</button>`;action('claim',()=>{if(expired(period,15))throw Error('Termin wyboru nagrody minął.');return put('bonus_claims',key(),{uid,period,reward:dialog.querySelector('input[name=breward]:checked').value});});return;}
 if(tab==='rank'){const rows=rankRows;const sums=new Map();for(const r of rows){if(scope==='period'&&r.period!==period||scope==='year'&&!r.period.startsWith(year+'-'))continue;const old=sums.get(r.uid)||{name:r.name,total:0,count:0};old.total+=r.total;old.count++;sums.set(r.uid,old);}body.innerHTML=''+[...sums.values()].sort((a,b)=>b.total-a.total).map((r,i)=>`<div class="brank"><span class="place">${["🥇","🥈","🥉"][i]||i+1}</span><div><strong>${esc(r.name)}</strong><small> · ${r.count} okresów</small>${meter(r.total,Math.max(1,...[...sums.values()].map(x=>x.total)))}</div><strong>${fmt(r.total)} pkt</strong></div>`).join('');if(!sums.size)body.insertAdjacentHTML('beforeend',empty('Brak zatwierdzonych wyników.','🏆'));return;}
 if(!admin)return;
 if(tab==='config'){body.innerHTML='<p>Jeden rodzaj nagrody w każdym wierszu.</p><textarea id="items" rows="9">'+esc((await catalog()).join('\n'))+'</textarea><button id="save" class="primary">Zapisz katalog</button>';action('save',()=>{const items=[...new Set($('items').value.split('\n').map(x=>x.trim()).filter(Boolean))];if(!items.length||items.length>50)throw Error('Wprowadź 1–50 nagród.');return put('bonus_config','rewards',{items});});return;}
@@ -274,44 +277,55 @@ if(tab==='admin'){
     body.innerHTML=`<div class="brow brole-row">${accountPicker}</div><div class="bwarn"><strong>Moderator nie ma jeszcze wybranego stanowiska.</strong><p>Stanowisko musi zostać wybrane przy logowaniu lub nadane w Zarządzaniu kontami przed rozpoczęciem oceniania.</p></div>`;
     $('who').onchange=e=>{selected=e.target.value;render();};return;
   }
-  role=s?.published&&validRole(s.role)?s.role:assignedRole;
+  const role=s?.published&&validRole(s.role)?s.role:assignedRole;
   if(!validRole(role)){body.innerHTML=`<div class="brow brole-row">${accountPicker}</div><div class="bwarn">Nieprawidłowa rola zapisana w ocenie. Sprawdź stanowisko moderatora.</div>`;$('who').onchange=e=>{selected=e.target.value;render();};return;}
   const draftRoleChanged=Boolean(s&&!s.published&&validRole(s.role)&&s.role!==role);
+  // Nie zmieniaj kryteriów opublikowanego wyniku ani kolejności jego punktów.
+  const schemaVersion=s?.published?Math.max(2,recordVersion(s)):criteria.versionForRole(role);
+  const tasks=tasksFor(role,schemaVersion);
+  const previousTasks=s&&validRole(s.role)?tasksFor(s.role,recordVersion(s)):null;
+  const coordinatorMigration=Boolean(s&&!s.published&&previousTasks&&
+    ((s.role===3&&recordVersion(s)===3)!==(role===3&&schemaVersion===3)));
   const initial=tasks.map((t,i)=>{
     if(i===sharedIndex)return initialShared?.points??0;
     const value=s?.scores?.[i];
+    // Zmienione kryteria i limity wymagają ponownej, świadomej oceny.
+    if(coordinatorMigration&&(!previousTasks[i]||previousTasks[i][1]!==t[1]||previousTasks[i][2][s.role]!==t[2][role]))return undefined;
     if(value===undefined)return i===conflictIndex?t[2][role]:0;
     if(!draftRoleChanged)return value;
-    if(i===conflictIndex)return validScore(i,s.role,value)?value/t[2][s.role]*t[2][role]:undefined;
+    if(i===conflictIndex)return validScore(i,s.role,value,previousTasks)?value/previousTasks[i][2][s.role]*t[2][role]:undefined;
     return Number.isFinite(value)?Math.min(t[2][role],Math.max(0,value)):undefined;
   });
-  const oldDraft=s&&s.schemaVersion!==schemaVersion;
+  const oldDraft=s&&recordVersion(s)<2;
+  const historicalCoordinator=s?.published&&role===3&&recordVersion(s)<3;
   body.innerHTML=`<div class="brow brole-row">${accountPicker}<div class="bassigned-role"><small>Stanowisko punktacji</small><strong>${esc(roles[role])}</strong><small>${s?.published?"Stanowisko z opublikowanej oceny":"Stanowisko przypisane do konta"}</small></div></div>
-    ${draftRoleChanged?'<div class="bwarn">Stanowisko szkicu uległo zmianie. Punkty zostały dopasowane do nowych limitów. Zweryfikuj wszystkie kryteria przed zapisaniem.</div>':''}
+    ${draftRoleChanged&&!coordinatorMigration?'<div class="bwarn">Stanowisko szkicu uległo zmianie. Punkty zostały dopasowane do nowych limitów. Zweryfikuj wszystkie kryteria przed zapisaniem.</div>':''}
+    ${coordinatorMigration?'<div class="bwarn"><strong>Zmieniła się punktacja Koordynatora eventów.</strong> Dotychczasowe punkty pozostają w bazie do chwili zapisania nowej oceny. Uzupełnij puste pola zmienionych kryteriów i limitów. Niezmienione kryteria zachowują dotychczasowe wartości, a wspólny bonus pozostaje zgodny z ustawieniem okresu.</div>':''}
+    ${historicalCoordinator?'<div class="btip">Opublikowana ocena zachowuje poprzednią punktację (18 pkt za eventy). Nowe oceny korzystają z aktualnych zasad.</div>':''}
     ${s?.published&&s.total<25?'<div class="bwarn">Moderator nie osiągnął minimalnego progu aktywności (25%). Rozważ rozmowę lub weryfikację uprawnień.</div>':''}
     ${expired(period,5)?'<div class="bwarn">Termin wystawienia ocen minął. Zapis po terminie wymaga potwierdzenia administratora.</div>':''}
     ${oldDraft?'<div class="bwarn">Wczytano ocenę zapisaną według poprzedniej punktacji. Sprawdź dwa nowe kryteria Discorda, wpisz właściwą punktację za reakcję na konflikty i zweryfikuj wspólny bonus przed zapisaniem.</div>':''}
     <div class="bshared-note"><strong>Wspólny bonus na okres: ${esc(label(evaluationPeriod))}</strong><br>${sharedLocked?'Bonus został zablokowany przy pierwszej publikacji, aby wszystkie oceny w okresie miały identyczną wartość.':'Ustaw bonus w pierwszej sekcji. Zapis oceny zapisze go dla wszystkich moderatorów w tym okresie. Pierwsza publikacja zablokuje wartość wspólnego bonusu.'}</div>
     <p class="btip">0 pkt oznacza brak realizacji zadania. Maksymalna ocena oznacza regularne i rzetelne wykonywanie zadania. Punkty pośrednie odpowiadają stopniowi realizacji. Konflikty i bonus mają osobne zasady.</p>
-    <div class="badminsum"><h3 id="sum"></h3><div id="blivescore"></div></div><div id="btasks">${taskRows(role,initial,true,{sharedLocked})}</div>
+    <div class="badminsum"><h3 id="sum"></h3><div id="blivescore"></div></div><div id="btasks">${taskRows(role,initial,true,{sharedLocked,version:schemaVersion})}</div>
     <div class="brow"><button id="draft">Zapisz roboczo / otwórz ponownie</button><button id="publish" class="primary" ${period>=current?'disabled title="Publikacja po zakończeniu okresu"':''}>Zatwierdź i opublikuj</button></div>`;
   $('who').onchange=e=>{selected=e.target.value;render();};
   const readValues=()=>tasks.map((_,i)=>readScoreField($('score'+i)));
-  const scores=()=>readValues().map((n,i)=>{if(!validScore(i,role,n))throw Error('Uzupełnij prawidłową punktację: '+tasks[i][1]);return n;});
+  const scores=()=>readValues().map((n,i)=>{if(!validScore(i,role,n,tasks))throw Error('Uzupełnij prawidłową punktację: '+tasks[i][1]);return n;});
   function sum(){
-    const values=readValues(), invalid=values.findIndex((v,i)=>!validScore(i,role,v));
-    values.forEach((v,i)=>$('score'+i).setAttribute('aria-invalid',String(!validScore(i,role,v))));
-    const total=values.reduce((a,v,i)=>a+(validScore(i,role,v)?v:0),0);
+    const values=readValues(), invalid=values.findIndex((v,i)=>!validScore(i,role,v,tasks));
+    values.forEach((v,i)=>$('score'+i).setAttribute('aria-invalid',String(!validScore(i,role,v,tasks))));
+    const total=values.reduce((a,v,i)=>a+(validScore(i,role,v,tasks)?v:0),0);
     $('sum').textContent=fmt(total)+'/100 pkt · '+amount(total)+' zł'+(invalid>=0?' · ocena niepełna':'');
     $('blivescore').innerHTML=meter(total)+(invalid>=0?`<small>Uzupełnij: ${esc(tasks[invalid][1])}</small>`:'');
     body.querySelectorAll('details[data-category]').forEach(d=>{
       const ids=tasks.map((t,i)=>t[0]===d.dataset.category?i:-1).filter(i=>i>=0);
-      const n=ids.reduce((a,i)=>a+(validScore(i,role,values[i])?values[i]:0),0),max=ids.reduce((a,i)=>a+tasks[i][2][role],0);
+      const n=ids.reduce((a,i)=>a+(validScore(i,role,values[i],tasks)?values[i]:0),0),max=ids.reduce((a,i)=>a+tasks[i][2][role],0);
       d.querySelector('.bcatcount').textContent=fmt(n)+' / '+max+' pkt';
       d.querySelector('.bmeter').outerHTML=meter(n,max);
     });
   }
-  function bindScores(){body.querySelectorAll('[data-score]').forEach(el=>bindScoreField(el,sum,()=>role));}
+  function bindScores(){body.querySelectorAll('[data-score]').forEach(el=>bindScoreField(el,sum,()=>role,tasks));}
   bindScores();sum();
   const save=async published=>{
     if(claim)throw Error('Nagroda została już zgłoszona; ocena jest zablokowana.');
@@ -339,7 +353,7 @@ if(tab==='admin'){
       tx.set(sharedRef,{points:commonPoints,locked:Boolean(latest?.locked||published)});
       otherDrafts.forEach((snap,i)=>{
         const draft=snap.data();
-        if(!draft||draft.published||!Array.isArray(draft.scores)||draft.scores.length!==tasks.length)return;
+        if(!draft||draft.published||!Array.isArray(draft.scores)||!window.MattModeratorRoles.valid(draft.role)||draft.scores.length!==tasksFor(draft.role,recordVersion(draft)).length)return;
         const updated=draft.scores.slice();updated[sharedIndex]=commonPoints;
         tx.set(otherDraftRefs[i],{...draft,scores:updated,total:updated.reduce((sum,n)=>sum+n,0)});
       });
