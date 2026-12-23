@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const COLLECTION='site_partners', SEED_ID='kinguin', MAX_IMAGE=235000;
-const STYLE=new URL('partners.css?v=20261223-partners-page-v2',document.baseURI).href;
+const STYLE=new URL('partners.css?v=20261223-partners-public-v3',document.baseURI).href;
 const DEFAULT={
   id:SEED_ID, virtual:true, revision:null, name:'Kinguin',
   description:'Kinguin to platforma, na której znajdziesz gry, DLC, dodatki, subskrypcje i doładowania w atrakcyjnych cenach, często znacznie niższych niż w oficjalnych sklepach.',
@@ -36,10 +36,13 @@ function normalize(id,v){
 const dataFields=r=>({name:r.name,description:r.description,offer:r.offer,code:r.code,url:r.url,idle:r.idle,expanded:r.expanded,order:r.order,visible:r.visible,revision:uuid()});
 let records=new Map(),api=null,unsubscribe=null,subGeneration=0,connection='idle',readError='',hasServerData=false,publicHost=null;
 let managerHost=null,dialog=null,managerRoot=null,view='list',busy=false,dirty=false,previewMode=false,notice='',noticeError=false;
+let toastTimer=null,accessIdentity=null;
 const menuBtn=document.getElementById('managePartnersBtn');
 function canManage(){
   const p=window.currentUserProfile;
-  return !previewMode&&['admin','moderator'].includes(window.currentUserRole)&&p?.must_complete_account!==true&&!p?.account_trashed_at&&!p?.account_admin_blocked_at;
+  const role=window.currentUserRole, user=api?.auth?.currentUser;
+  const permitted=role==='admin'&&window.currentUserIsOwner===true||['admin','moderator'].includes(role)&&String(p?.role||'').toLowerCase()===role;
+  return !previewMode&&permitted&&(!api||!!user)&&p?.must_complete_account!==true&&!p?.account_trashed_at&&!p?.account_admin_blocked_at;
 }
 function allPartners(){
   const out=[];
@@ -74,15 +77,43 @@ function publicCard(r,i){
     <a class="mp-link" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer sponsored" aria-label="${esc([r.name,r.offer,'Otwórz stronę partnera w nowej karcie'].filter(Boolean).join('. '))}">
       <span class="mp-media"${r.idle===DEFAULT.idle&&r.expanded===DEFAULT.expanded?' style="--mp-rest-ratio:1;--mp-expanded-ratio:1.91223155929"':''}><span class="mp-fallback" aria-hidden="true">${esc(r.name)}</span><img class="mp-rest" src="${esc(r.idle)}" alt="" data-mp-image loading="lazy" decoding="async"><img class="mp-expanded" src="${esc(r.expanded)}" alt="" data-mp-image data-fallback="${esc(r.idle)}" loading="eager" decoding="async"></span>
       <span class="mp-footer"><span>${esc(r.name)}</span><span aria-hidden="true">↗</span></span>
-      <span class="mp-details" id="mp-details-${i}"><span><span class="mp-detail-inner">
+    </a>
+    <div class="mp-details" id="mp-details-${i}"><div><div class="mp-detail-inner">
         ${r.offer?`<span class="mp-offer">${esc(r.offer)}</span>`:''}
-        ${r.code?`<span class="mp-code"><span>Kod rabatowy</span><b>${esc(r.code)}</b></span>`:''}
+        ${r.code?`<button type="button" class="mp-code" data-mp-copy="${esc(r.code)}" aria-label="Skopiuj kod rabatowy ${esc(r.code)}"><span>Kod rabatowy</span><span class="mp-copy-value"><b>${esc(r.code)}</b><span class="mp-copy-icon" aria-hidden="true"></span><span class="mp-copy-label">Kopiuj</span></span></button>`:''}
         ${r.description?`<span class="mp-description">${esc(r.description)}</span>`:''}
         <span class="mp-visit">Przejdź do partnera <span aria-hidden="true">↗</span></span>
-      </span></span></span>
-    </a>
+    </div></div></div>
     <button class="mp-toggle" type="button" aria-expanded="false" aria-controls="mp-details-${i}">Pokaż ofertę ⌄</button>
   </article>`;
+}
+function showCopyToast(root,message,error=false){
+  const toast=$(root,'.mp-copy-toast');if(!toast)return;
+  clearTimeout(toastTimer);
+  toast.textContent=message;
+  toast.dataset.error=String(error);toast.dataset.visible='true';
+  toastTimer=setTimeout(()=>{toast.dataset.visible='false';toast.textContent='';},3500);
+}
+async function copyCode(code,button){
+  if(!code)return false;
+  try{
+    if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(code);return true;}
+  }catch{}
+  // Zapasowa metoda dla starszych przeglądarek lub odrzuconego API schowka.
+  const input=document.createElement('textarea');
+  input.value=code;input.setAttribute('readonly','');
+  input.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+  document.body.append(input);
+  let copied=false;
+  try{input.focus({preventScroll:true});input.select();input.setSelectionRange(0,code.length);copied=document.execCommand('copy');}
+  catch{}finally{input.remove();button?.focus({preventScroll:true});}
+  return !!copied;
+}
+async function handleCopy(e,root,button){
+  e.preventDefault();e.stopPropagation();
+  const code=button.dataset.mpCopy;
+  const copied=await copyCode(code,button);
+  showCopyToast(root,copied?'Skopiowałeś kodzik do schowka':'Nie udało się skopiować kodu. Kod: '+code,!copied);
 }
 function renderPublic(){
   if(!publicHost?.isConnected)return;
@@ -90,8 +121,10 @@ function renderPublic(){
   const partners=hasServerData?allPartners().filter(r=>r.visible):[];
   publicHost.hidden=false;
   section.innerHTML=`<div class="mp-heading"><div class="mp-heading-copy"><h1>Współprace</h1><p>Sprawdź partnerów kanału i przygotowane dla Ciebie oferty.</p></div><div class="mp-side">${partners.length?'<span class="mp-disclosure">Linki reklamowe</span>':''}${manage?'<button class="mp-button" type="button" data-mp-manage>Zarządzaj współpracami</button>':''}</div></div>
-    ${partners.length?`<div class="mp-grid">${partners.map(publicCard).join('')}</div>`:`<p class="mp-empty" role="status">${connection==='error'?'Nie udało się wczytać współprac. Spróbuj odświeżyć stronę.':hasServerData?'Obecnie nie ma aktywnych współprac.':'Wczytywanie współprac…'}</p>`}`;
+    ${partners.length?`<div class="mp-grid">${partners.map(publicCard).join('')}</div>`:`<p class="mp-empty" role="status">${connection==='error'?'Nie udało się wczytać współprac. <button class="mp-button mp-retry" type="button" data-mp-public-retry>Spróbuj ponownie</button>':hasServerData?'Obecnie nie ma aktywnych współprac.':'Wczytywanie współprac…'}</p>`}`;
   $(root,'[data-mp-manage]')?.addEventListener('click',openManager);
+  $(root,'[data-mp-public-retry]')?.addEventListener('click',()=>start(true));
+  root.querySelectorAll('[data-mp-copy]').forEach(button=>button.addEventListener('click',e=>handleCopy(e,root,button)));
   root.querySelectorAll('.mp-toggle').forEach(button=>button.addEventListener('click',()=>{
     const card=button.closest('.mp-card'),opened=card.dataset.open==='true';
     card.dataset.open=String(!opened);
@@ -108,8 +141,9 @@ function mount(){
   publicHost=document.createElement('matt-partners');publicHost.hidden=true;
   const root=publicHost.attachShadow({mode:'open'});attachStyle(root);
   const section=document.createElement('section');section.className='mp-section';section.setAttribute('aria-label','Współprace');root.append(section);
+  const toast=document.createElement('div');toast.className='mp-copy-toast';toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');toast.setAttribute('aria-atomic','true');root.append(toast);
   target.append(publicHost);
-  renderPublic();start();
+  renderPublic();start(connection==='error');
 }
 function update(){
   renderPublic();
@@ -129,16 +163,17 @@ async function start(force=false){
   try{
     api=await window.mattBonusDB();
     if(generation!==subGeneration)return;
+    accessIdentity=api.auth?.currentUser?.uid||'guest';
     const col=api.f.collection(api.db,COLLECTION);
     unsubscribe=api.f.onSnapshot(col,{includeMetadataChanges:true},snap=>{
       if(generation===subGeneration)acceptSnapshot(snap);
     },error=>{
       if(generation!==subGeneration)return;
-      connection='error';readError=String(error?.message||error);
+      connection='error';readError=String(error?.message||error);hasServerData=false;
       // Jeśli nie mamy potwierdzonych danych z serwera, nie wyświetlamy nieaktualnych ofert.
       update();
     });
-  }catch(e){if(generation===subGeneration){connection='error';readError=String(e?.message||e);update();}}
+  }catch(e){if(generation===subGeneration){connection='error';readError=String(e?.message||e);hasServerData=false;update();}}
 }
 function syncAccess(e){
   if(e?.detail?.preview===true)previewMode=true;
@@ -147,7 +182,12 @@ function syncAccess(e){
   const allowed=canManage();
   if(menuBtn){menuBtn.hidden=!allowed;menuBtn.style.display=allowed?'':'none';}
   if(!allowed&&dialog?.open){dirty=false;dialog.close();}
-  renderPublic();
+  const active=publicHost?.isConnected||dialog?.open;
+  const identity=api?.auth?.currentUser?.uid||'guest';
+  // Po zmianie konta wznów nasłuch, w szczególności po błędzie uprawnień.
+  if(active&&e?.detail&&e.detail.preview!==true&&api&&(identity!==accessIdentity||connection==='error')){
+    hasServerData=false;start(true);
+  }else renderPublic();
 }
 menuBtn?.addEventListener('click',()=>{document.getElementById('userMenu')?.classList.remove('show');openManager();});
 window.addEventListener('matt-auth-change',syncAccess);
