@@ -5,7 +5,7 @@
   <script>
   (() => {
     const path = location.pathname.replace(/\/+$/, "");
-    const known = ["/contact", "/discord/channels", "/discord/join", "/downloads", "/events", "/guides", "/guides/dbd", "/guides/phasmophobia", "/home", "/moderator/benefits", "/moderator/commands", "/moderator/how-to", "/moderator/rules", "/moderator/team", "/recommended", "/rules/discord", "/rules/events", "/rules/game-picks", "/rules/general", "/rules/twitch", "/viewer/bingo", "/viewer/commands", "/viewer/dixper", "/viewer/downloads", "/viewer/emotes7tv", "/viewer/lobby", "/viewer/rewards", "/viewer/vip", "/vip", "/vip/benefits", "/vip/commands", "/vip/how-to"];
+    const known = ["/contact", "/discord/channels", "/discord/join", "/downloads", "/events", "/guides", "/guides/dbd", "/guides/phasmophobia", "/home", "/moderator/benefits", "/moderator/commands", "/moderator/how-to", "/moderator/rules", "/moderator/team", "/recommended", "/partners", "/rules/discord", "/rules/events", "/rules/game-picks", "/rules/general", "/rules/twitch", "/viewer/bingo", "/viewer/commands", "/viewer/dixper", "/viewer/downloads", "/viewer/emotes7tv", "/viewer/lobby", "/viewer/rewards", "/viewer/vip", "/vip", "/vip/benefits", "/vip/commands", "/vip/how-to"];
     if (known.includes(path) || /^\/events\/[^/]+$/.test(path)) {
       location.replace("/?__matt_route=" + encodeURIComponent(location.pathname + location.search + location.hash));
     }

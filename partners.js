@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const COLLECTION='site_partners', SEED_ID='kinguin', MAX_IMAGE=235000;
-const STYLE=new URL('partners.css?v=20261223-v1',document.baseURI).href;
+const STYLE=new URL('partners.css?v=20261223-partners-page-v2',document.baseURI).href;
 const DEFAULT={
   id:SEED_ID, virtual:true, revision:null, name:'Kinguin',
   description:'Kinguin to platforma, na której znajdziesz gry, DLC, dodatki, subskrypcje i doładowania w atrakcyjnych cenach, często znacznie niższych niż w oficjalnych sklepach.',
@@ -52,19 +52,27 @@ function attachStyle(root){
 }
 function wireImages(root){
   root.querySelectorAll('img[data-mp-image]').forEach(img=>{
+    // Używamy faktycznych proporcji zaakceptowanej grafiki, bez białych pól i kadrowania.
+    const fit=()=>{
+      const media=img.closest('.mp-media');
+      if(!media||!img.naturalWidth||!img.naturalHeight)return;
+      const key=img.classList.contains('mp-expanded')?'--mp-expanded-ratio':'--mp-rest-ratio';
+      media.style.setProperty(key, String(img.naturalWidth/img.naturalHeight));
+    };
+    img.addEventListener('load',fit);
     const fail=()=>{
       const backup=img.dataset.fallback;
       if(backup&&img.getAttribute('src')!==backup){img.src=backup;delete img.dataset.fallback;}
       else img.hidden=true;
     };
     img.addEventListener('error',fail);
-    if(img.complete&&!img.naturalWidth)fail();
+    if(img.complete){if(img.naturalWidth)fit();else fail();}
   });
 }
 function publicCard(r,i){
   return `<article class="mp-card" data-open="false">
     <a class="mp-link" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer sponsored" aria-label="${esc([r.name,r.offer,'Otwórz stronę partnera w nowej karcie'].filter(Boolean).join('. '))}">
-      <span class="mp-media"><span class="mp-fallback" aria-hidden="true">${esc(r.name)}</span><img class="mp-rest" src="${esc(r.idle)}" alt="" data-mp-image loading="lazy" decoding="async"><img class="mp-expanded" src="${esc(r.expanded)}" alt="" data-mp-image data-fallback="${esc(r.idle)}" loading="eager" decoding="async"></span>
+      <span class="mp-media"${r.idle===DEFAULT.idle&&r.expanded===DEFAULT.expanded?' style="--mp-rest-ratio:1;--mp-expanded-ratio:1.91223155929"':''}><span class="mp-fallback" aria-hidden="true">${esc(r.name)}</span><img class="mp-rest" src="${esc(r.idle)}" alt="" data-mp-image loading="lazy" decoding="async"><img class="mp-expanded" src="${esc(r.expanded)}" alt="" data-mp-image data-fallback="${esc(r.idle)}" loading="eager" decoding="async"></span>
       <span class="mp-footer"><span>${esc(r.name)}</span><span aria-hidden="true">↗</span></span>
       <span class="mp-details" id="mp-details-${i}"><span><span class="mp-detail-inner">
         ${r.offer?`<span class="mp-offer">${esc(r.offer)}</span>`:''}
@@ -80,9 +88,9 @@ function renderPublic(){
   if(!publicHost?.isConnected)return;
   const root=publicHost.shadowRoot,section=$(root,'.mp-section'),manage=canManage();
   const partners=hasServerData?allPartners().filter(r=>r.visible):[];
-  publicHost.hidden=!partners.length&&!manage;
-  section.innerHTML=`<div class="mp-heading"><h2>Współprace</h2><div class="mp-side">${partners.length?'<span class="mp-disclosure">Partnerzy kanału · linki reklamowe</span>':''}${manage?'<button class="mp-button" type="button" data-mp-manage>Zarządzaj współpracami</button>':''}</div></div>
-    ${partners.length?`<div class="mp-grid">${partners.map(publicCard).join('')}</div>`:manage?`<p class="mp-empty">${connection==='error'?'Nie udało się wczytać współprac. Sprawdź dostęp w panelu.':hasServerData?'Brak widocznych partnerów. Dodaj współpracę w panelu.':'Wczytywanie współprac…'}</p>`:''}`;
+  publicHost.hidden=false;
+  section.innerHTML=`<div class="mp-heading"><div class="mp-heading-copy"><h1>Współprace</h1><p>Sprawdź partnerów kanału i przygotowane dla Ciebie oferty.</p></div><div class="mp-side">${partners.length?'<span class="mp-disclosure">Linki reklamowe</span>':''}${manage?'<button class="mp-button" type="button" data-mp-manage>Zarządzaj współpracami</button>':''}</div></div>
+    ${partners.length?`<div class="mp-grid">${partners.map(publicCard).join('')}</div>`:`<p class="mp-empty" role="status">${connection==='error'?'Nie udało się wczytać współprac. Spróbuj odświeżyć stronę.':hasServerData?'Obecnie nie ma aktywnych współprac.':'Wczytywanie współprac…'}</p>`}`;
   $(root,'[data-mp-manage]')?.addEventListener('click',openManager);
   root.querySelectorAll('.mp-toggle').forEach(button=>button.addEventListener('click',()=>{
     const card=button.closest('.mp-card'),opened=card.dataset.open==='true';
@@ -93,16 +101,14 @@ function renderPublic(){
   wireImages(root);
 }
 function mount(){
-  const app=document.getElementById('app');
-  const quick=app?.querySelector('#home-sections')?.parentElement?.querySelector(':scope > .quick-grid');
-  const events=app?.querySelector('#home-events');
-  if(!quick||!events||quick.parentElement!==events.parentElement){publicHost=null;return;}
-  if(publicHost?.isConnected&&publicHost.parentElement===quick.parentElement)return;
-  // Custom element + Shadow DOM: teksty i obrazy nie zmieniają identyfikatorów MATT STUDIO.
+  const target=document.getElementById('app')?.querySelector('#matt-partners-page');
+  if(!target){publicHost=null;return;}
+  if(publicHost?.isConnected&&publicHost.parentElement===target)return;
+  // Moduł montujemy wyłącznie w podstronie /partners. Brak wstawiania na START.
   publicHost=document.createElement('matt-partners');publicHost.hidden=true;
   const root=publicHost.attachShadow({mode:'open'});attachStyle(root);
   const section=document.createElement('section');section.className='mp-section';section.setAttribute('aria-label','Współprace');root.append(section);
-  quick.after(publicHost);
+  target.append(publicHost);
   renderPublic();start();
 }
 function update(){
@@ -193,7 +199,7 @@ function drawList(){
     if(busy||!canManage()||connection!=='ready')return;
     const row=allPartners().find(r=>r.id===b.dataset.id);if(!row)return;
     if(b.dataset.action==='edit'){showEditor(row);return;}
-    if(b.dataset.action==='delete'&&!confirm('Usunąć współpracę „'+row.name+'”? Zniknie ze strony głównej.'))return;
+    if(b.dataset.action==='delete'&&!confirm('Usunąć współpracę „'+row.name+'”? Zniknie z podstrony Współprace.'))return;
     setBusy(true);status();
     try{
       if(b.dataset.action==='delete'){await mutate(row,null);status('Usunięto współpracę.');}
@@ -264,10 +270,10 @@ function showEditor(old){
       <label class="mp-field wide"><span>Korzyść dla widzów</span><input name="offer" maxlength="120" value="${esc(row.offer)}" placeholder="np. Do 8% zniżki na zakupy"></label>
       <label class="mp-field wide"><span>Krótki opis</span><textarea name="description" rows="3" maxlength="700" placeholder="Co oferuje partner?">${esc(row.description)}</textarea></label>
       <label class="mp-field"><span>Kolejność (mniejsza liczba = wyżej)</span><input name="order" type="number" min="0" max="9999" step="1" required value="${row.order}"></label>
-      <label class="mp-check"><input name="visible" type="checkbox" ${row.visible?'checked':''}> Widoczna na START</label>
+      <label class="mp-check"><input name="visible" type="checkbox" ${row.visible?'checked':''}> Widoczna w sekcji Współprace</label>
     </div>
-    <div class="mp-image-grid">${imageField('idle','Grafika w spoczynku *','Najlepiej 16:9, logo lub baner.')}${imageField('expanded','Grafika po rozwinięciu','Opcjonalnie. Jeśli pusta, zostanie użyta pierwsza.')}</div>
-    <p class="mp-note">Nowe pliki są automatycznie zmniejszane. Ukrycie usuwa kafelek z widoku START, ale nie jest trybem prywatnym.</p>
+    <div class="mp-image-grid">${imageField('idle','Grafika w spoczynku *','Kwadrat lub prostokąt. Grafika będzie widoczna w całości.')}${imageField('expanded','Grafika po rozwinięciu','Opcjonalnie. Jeśli pusta, zostanie użyta pierwsza.')}</div>
+    <p class="mp-note">Nowe pliki są automatycznie zmniejszane. Ukrycie usuwa kafelek z podstrony Współprace, ale nie jest trybem prywatnym.</p>
     <div class="mp-actions"><button type="button" class="mp-button" data-mp-cancel>Anuluj</button><button class="mp-button mp-primary" type="submit">Zapisz współpracę</button></div></form>`;
   const form=$(box,'form'),submit=$(form,'[type=submit]');
   let preparing=0;

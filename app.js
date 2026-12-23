@@ -419,6 +419,11 @@ const pages = {
     body: ""
   },
 
+  partners: {
+    title: "WSPÓŁPRACE",
+    body: '<div class="container content-wrap partners-page"><div id="matt-partners-page"></div></div>'
+  },
+
   contact: {
     title: "WNIOSKI / <span>KONTAKT</span>",
     body: contactPage()
@@ -3785,6 +3790,8 @@ async function render() {
   }
   const routeQuery = new URLSearchParams(rawQuery);
 
+  if (path === "partners") window.scrollTo(0, 0);
+
   if ((path === "viewer/lobby" || path === "viewer/vip" || path === "vip" || path === "vip/how-to" || path === "vip/benefits") && !routeQuery.get("jump")) {
     window.scrollTo(0, 0);
   }
@@ -3908,6 +3915,7 @@ async function render() {
 
   document.title = `${SITE_CONFIG.siteName} — ${stripHtml(page.title)}`;
   updateLinks();
+  if (path === "partners") document.title = `${SITE_CONFIG.siteName} — Współprace`;
   setupContactForm();
   setupCommandsPage();
   setupRewardsSearch();

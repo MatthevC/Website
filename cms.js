@@ -277,10 +277,26 @@
       return {...item, children: [{label:'JAK DOŁĄCZYĆ DO LOBBY?', href:'#/viewer/lobby'}, ...children]};
     });
   }
+  // Współprace to stała podstrona. Starszy zapis nawigacji z Firestore
+  // nie może usunąć nowej kategorii; zachowujemy pozostałe wpisy i podmenu.
+  function withPartnersNavigation(items) {
+    if (!Array.isArray(items)) return items;
+    const route = href => String(href || '').trim().replace(/^#/, '').replace(/\/+$/, '');
+    const next = items.filter(item => route(item?.href) !== '/partners').map(item => {
+      if (!Array.isArray(item?.children) || !item.children.some(child => route(child?.href) === '/partners')) return item;
+      return {...item, children:item.children.filter(child => route(child?.href) !== '/partners')};
+    });
+    const recommended = next.findIndex(item => route(item?.href) === '/recommended');
+    const contact = next.findIndex(item => route(item?.href) === '/contact');
+    const position = recommended >= 0 ? recommended + 1 : contact >= 0 ? contact : next.length;
+    next.splice(position, 0, {label:'WSPÓŁPRACE', href:'#/partners', children:[]});
+    return next;
+  }
   function renderNavigation(items) {
-    items = withViewerLobbyNavigation(items);
+    items = withPartnersNavigation(withViewerLobbyNavigation(items));
     const nav = document.getElementById('main-nav');
     if (!nav || !Array.isArray(items)) return;
+    const mobileHeading = nav.querySelector(':scope > .matt-mobile-heading');
     nav.innerHTML = items.map(item => {
       const label = escapeHtml(item?.label || 'KATEGORIA');
       const children = Array.isArray(item?.children) ? item.children : [];
@@ -292,6 +308,7 @@
       }
       return `<a href="${escapeHtml(safeHref(item?.href || '#'))}">${label}</a>`;
     }).join('');
+    if (mobileHeading) nav.prepend(mobileHeading);
   }
 
   function renderHeroImage(data) {
