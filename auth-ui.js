@@ -4,8 +4,8 @@ const MATT_DEFAULT_AVATAR = "assets/pictures/social/default-avatar.svg";
 // Dodatkowe, bardziej szczegółowe uprawnienia. Są scalane z katalogiem Firebase,
 // aby były od razu dostępne w panelu Zarządzaj kontami bez dokładania plików wdrożeniowych do paczki strony.
 const MATT_EXTRA_PERMISSION_CATALOG = [
-  {permission:"moderation.register.view",group_name:"REJESTR MODERACJI",label:"Podgląd i dodawanie do obserwacji",description:"Dostęp do czterech list, powodów, dat i historii. Dodawanie nowych osób do obserwacji, bez edycji istniejących wpisów.",sort_order:680},
-  {permission:"moderation.register.manage",group_name:"REJESTR MODERACJI",label:"Zarządzanie rejestrem osób",description:"Podgląd, dodawanie osób, edycja powodów i notatek oraz przenoszenie między listami.",sort_order:681},
+  {permission:"moderation.register.view",group_name:"CENTRUM MODERACJI",label:"Podgląd i dodawanie do obserwacji",description:"Dostęp do czterech list, powodów, dat i historii. Dodawanie nowych osób do obserwacji, bez edycji istniejących wpisów.",sort_order:680},
+  {permission:"moderation.register.manage",group_name:"CENTRUM MODERACJI",label:"Zarządzanie rejestrem osób",description:"Podgląd, dodawanie osób, edycja powodów i notatek oraz przenoszenie między listami.",sort_order:681},
   { permission:"cms.inbox.delete", group_name:"CENTRUM MODERACJI", label:"Wnioski — trwałe usuwanie", description:"Wymaga uprawnień do obsługi zgłoszeń.", sort_order:850 },
 
   { permission:"cms.inbox.notes", group_name:"CENTRUM MODERACJI", label:"Wnioski — notatki wewnętrzne", description:"Wymaga uprawnień do obsługi zgłoszeń.", sort_order:850 },
@@ -213,7 +213,7 @@ const MATT_PERMISSION_GROUP_ORDER = [
   ["downloads.", "PLIKI DO POBRANIA", 20],
   ["discord.", "DISCORD", 30],
   ["streamers.", "SPOŁECZNOŚĆ I TREŚCI", 40],
-  ["moderation.register.", "REJESTR MODERACJI", 77],
+  ["moderation.register.", "CENTRUM MODERACJI", 75],
   ["moderation.", "SPOŁECZNOŚĆ I TREŚCI", 40],
   ["commands.", "SPOŁECZNOŚĆ I TREŚCI", 40],
   ["rules.", "SPOŁECZNOŚĆ I TREŚCI", 40],
@@ -729,15 +729,13 @@ const MATT_ACCESS_AREAS = [
     ['Obsługa konfliktów','Dodawanie i edycja konfliktów','lobby.conflicts.create lobby.conflicts.edit'],
     ['Usuwanie konfliktów','Usuwanie istniejących wpisów','lobby.conflicts.delete']
   ]},
-  {id:'center',name:'Centrum Moderacji',icon:'◎',desc:'Panel, alerty, statystyki, historia i narzędzia CMS',roots:['cms','statistics','audit'],packs:[
+  {id:'center',name:'Centrum Moderacji',icon:'◎',desc:'Panel, alerty, historia, narzędzia CMS i rejestr osób',roots:['cms','statistics','audit'],packs:[
     ['Dostęp do centrum','Otwieranie panelu moderacji','cms.center.access'],
     ['Historia i statystyki','Podgląd historii, wyszukiwanie i logi','cms.history.view cms.search statistics.view audit.view'],
     ['Alerty i diagnostyka','Powiadomienia, integralność i kontrola linków','cms.notifications.view cms.links.check cms.integrity.check'],
-    ['Narzędzia edycji CMS','Podgląd strony, autozapis i blokady edycji','cms.preview.mode cms.forms.autosave cms.editlocks.view cms.locks.manage']
-  ]},
-  {id:'register',name:'Rejestr moderacji',icon:'☷',desc:'Prywatne listy: zbanowani, niemile widziani, odblokowani i do obserwacji',roots:[],packs:[
-    ['Podgląd i obserwacja','Wszystkie listy, notatki, historia oraz dodawanie do obserwacji','moderation.register.view'],
-    ['Zarządzanie rejestrem','Dodawanie, edycja i przenoszenie osób (obejmuje podgląd)','moderation.register.manage']
+    ['Narzędzia edycji CMS','Podgląd strony, autozapis i blokady edycji','cms.preview.mode cms.forms.autosave cms.editlocks.view cms.locks.manage'],
+    ['Rejestr moderacji: podgląd i obserwacja','Wszystkie cztery listy, notatki, historia oraz dodawanie do obserwacji','moderation.register.view'],
+    ['Rejestr moderacji: zarządzanie','Dodawanie, edycja i przenoszenie osób (obejmuje podgląd)','moderation.register.manage']
   ]},
   {id:'backups',name:'Kopie i przywracanie',icon:'↶',desc:'Backupy, odzyskiwanie danych i wersje treści',roots:['backups','github'],packs:[
     ['Podgląd i tworzenie kopii','Przeglądanie i ręczne tworzenie backupów','backups.view backups.manual.create backups.create'],
@@ -764,7 +762,7 @@ function mattBuildAccessCatalog(raw) {
   // Future server permissions are never silently truncated. One catch-all
   // package per area keeps the visible package count below fifty.
   for(const area of areas){
-    const members=[...available.keys()].filter(id=>id.startsWith('cms.inbox.')?area.id==='inbox':area.roots.includes(id.split('.')[0]));
+    const members=[...available.keys()].filter(id=>id.startsWith('cms.inbox.')?area.id==='inbox':id.startsWith('moderation.register.')?area.id==='center':area.roots.includes(id.split('.')[0]));
     if(members.length){area.packs.push({id:area.id+'-extra',label:'Pozostałe funkcje',desc:'Dodatkowe czynności z katalogu',members});members.forEach(id=>available.delete(id));}
   }
   if(available.size){
