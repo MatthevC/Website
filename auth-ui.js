@@ -4,6 +4,8 @@ const MATT_DEFAULT_AVATAR = "assets/pictures/social/default-avatar.svg";
 // Dodatkowe, bardziej szczegółowe uprawnienia. Są scalane z katalogiem Firebase,
 // aby były od razu dostępne w panelu Zarządzaj kontami bez dokładania plików wdrożeniowych do paczki strony.
 const MATT_EXTRA_PERMISSION_CATALOG = [
+  {permission:"moderation.register.view",group_name:"REJESTR MODERACJI",label:"Podgląd rejestru osób",description:"Dostęp do trzech list, powodów, dat oraz historii zmian. Bez edycji.",sort_order:680},
+  {permission:"moderation.register.manage",group_name:"REJESTR MODERACJI",label:"Zarządzanie rejestrem osób",description:"Podgląd, dodawanie osób, edycja powodów i notatek oraz przenoszenie między listami.",sort_order:681},
   { permission:"cms.inbox.delete", group_name:"CENTRUM MODERACJI", label:"Wnioski — trwałe usuwanie", description:"Wymaga uprawnień do obsługi zgłoszeń.", sort_order:850 },
 
   { permission:"cms.inbox.notes", group_name:"CENTRUM MODERACJI", label:"Wnioski — notatki wewnętrzne", description:"Wymaga uprawnień do obsługi zgłoszeń.", sort_order:850 },
@@ -161,6 +163,8 @@ const MATT_EXTRA_PERMISSION_CATALOG = [
 
 function mattFriendlyPermissionLabel(permission) {
   const explicit = {
+    "moderation.register.view":"Podgląd rejestru osób",
+    "moderation.register.manage":"Zarządzanie rejestrem osób",
     "backups.manual.create":"Utwórz ręczną kopię zapasową",
     "backups.create":"Utwórz kopię zapasową",
     "backups.view":"Przeglądaj kopie zapasowe",
@@ -209,6 +213,7 @@ const MATT_PERMISSION_GROUP_ORDER = [
   ["downloads.", "PLIKI DO POBRANIA", 20],
   ["discord.", "DISCORD", 30],
   ["streamers.", "SPOŁECZNOŚĆ I TREŚCI", 40],
+  ["moderation.register.", "REJESTR MODERACJI", 77],
   ["moderation.", "SPOŁECZNOŚĆ I TREŚCI", 40],
   ["commands.", "SPOŁECZNOŚĆ I TREŚCI", 40],
   ["rules.", "SPOŁECZNOŚĆ I TREŚCI", 40],
@@ -237,7 +242,8 @@ function mattPermissionIsCritical(permission) {
   return p.includes(".delete") || [
     "accounts.role.change", "accounts.permissions.change", "accounts.password.reset",
     "backups.restore", "backups.import", "github.restore", "cms.history.restore", "cms.trash.delete",
-    "accounts.sessions.revoke", "accounts.block", "site.maintenance.manage"
+    "accounts.sessions.revoke", "accounts.block", "site.maintenance.manage",
+    "moderation.register.view", "moderation.register.manage"
   ].includes(p);
 }
 
@@ -728,6 +734,10 @@ const MATT_ACCESS_AREAS = [
     ['Historia i statystyki','Podgląd historii, wyszukiwanie i logi','cms.history.view cms.search statistics.view audit.view'],
     ['Alerty i diagnostyka','Powiadomienia, integralność i kontrola linków','cms.notifications.view cms.links.check cms.integrity.check'],
     ['Narzędzia edycji CMS','Podgląd strony, autozapis i blokady edycji','cms.preview.mode cms.forms.autosave cms.editlocks.view cms.locks.manage']
+  ]},
+  {id:'register',name:'Rejestr moderacji',icon:'☷',desc:'Prywatna lista zbanowanych, niemile widzianych i odblokowanych',roots:[],packs:[
+    ['Podgląd rejestru','Wszystkie listy, notatki oraz historia decyzji','moderation.register.view'],
+    ['Zarządzanie rejestrem','Dodawanie, edycja i przenoszenie osób (obejmuje podgląd)','moderation.register.manage']
   ]},
   {id:'backups',name:'Kopie i przywracanie',icon:'↶',desc:'Backupy, odzyskiwanie danych i wersje treści',roots:['backups','github'],packs:[
     ['Podgląd i tworzenie kopii','Przeglądanie i ręczne tworzenie backupów','backups.view backups.manual.create backups.create'],

@@ -533,6 +533,12 @@
     });
   }
 
+  const canRegister = () => isStaff() && (viewerIsAdmin() || any('moderation.register.view','moderation.register.manage'));
+  function closeCenter() {
+    window.MattModerationRegister?.unmount();
+    centerModal?.classList.remove('active');
+  }
+
   function ensureCenter() {
     if (centerModal) return centerModal;
     centerModal = document.createElement('div');
@@ -544,8 +550,8 @@
       <div class="matt-center-body" data-center-body></div>
     </div>`;
     document.body.appendChild(centerModal);
-    $('[data-center-close]',centerModal).onclick = () => centerModal.classList.remove('active');
-    centerModal.addEventListener('click',e=>{if(e.target===centerModal)centerModal.classList.remove('active');});
+    $('[data-center-close]',centerModal).onclick = () => closeCenter();
+    centerModal.addEventListener('click',e=>{if(e.target===centerModal)closeCenter();});
     return centerModal;
   }
 
@@ -618,6 +624,7 @@
   // Jedna główna nawigacja; mniej używane narzędzia mają podzakładki.
   const centerGroups = () => [
     ['inbox','WNIOSKI / KONTAKT',isStaff() && (viewerIsAdmin() || has('cms.inbox.view'))?[['inbox','Wnioski',null]]:[]],
+    ['register','REJESTR OSÓB',canRegister()?[['register','Rejestr moderacji',null]]:[]],
     ['bots','BOTY', [['lobby','MATT LOBBY',null]].filter(()=>viewerIsAdmin() || any('lobby.conflicts.view','lobby.config.view'))],
     ['history','HISTORIA',[[ 'history','Dziennik zmian','cms.history.view'],['search','Wyszukiwarka','cms.search']]],
     ['security','BEZPIECZEŃSTWO',[[ 'alerts','Alerty','cms.notifications.view'],['integrity','Integralność','cms.integrity.check'],['maintenance','Konserwacja','site.maintenance.manage']]],
@@ -627,7 +634,7 @@
   const centerTabs = () => centerGroups().flatMap(([, ,children])=>children);
 
   async function openCenter(tab='history') {
-    if (!viewerIsAdmin() && !any('cms.center.access','cms.history.view','cms.search','cms.notifications.view','cms.integrity.check','cms.links.check','cms.inbox.view','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage')) return;
+    if (!canRegister() && !viewerIsAdmin() && !any('cms.center.access','cms.history.view','cms.search','cms.notifications.view','cms.integrity.check','cms.links.check','cms.inbox.view','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage')) return;
     centerTrashAdmin = viewerIsAdmin();
     const groups = centerGroups();
     const available = groups.flatMap(g=>g[2]);
@@ -636,6 +643,7 @@
     if (!group) tab=available[0][0];
     else if (group[0]===tab && !group[2].some(c=>c[0]===tab)) tab=group[2][0][0];
     const currentGroup=groups.find(g=>g[2].some(c=>c[0]===tab));
+    window.MattModerationRegister?.unmount();
     centerTab=tab;
     const modal=ensureCenter();modal.classList.add('active');
     const nav=$('[data-center-tabs]',modal);
@@ -653,7 +661,11 @@
     paintToolbarNotificationCount();
     const content=document.createElement('div');content.className='matt-center-content';content.innerHTML='<div class="matt-center-loading">Ładowanie…</div>';body.appendChild(content);
     try {
-      if(tab==='inbox') await renderInbox(content);
+      if(tab==='register') {
+        if(!window.MattModerationRegister) throw new Error('Moduł rejestru nie jest jeszcze dostępny. Odśwież stronę.');
+        await window.MattModerationRegister.mount(content);
+      }
+      else if(tab==='inbox') await renderInbox(content);
       else if(tab==='search') await renderSearch(content);
       else if(tab==='history') await renderHistory(content);
       else if(tab==='trash') await renderTrash(content);
@@ -1736,7 +1748,7 @@
 
   function injectToolbar() {
     const toolbar=document.getElementById('cms-admin-toolbar');if(!toolbar)return;
-    if(!toolbar.querySelector('[data-matt-suite-center]') && (viewerIsAdmin() || any('cms.center.access','cms.inbox.view','cms.search','cms.history.view','cms.notifications.view','cms.links.check','cms.integrity.check','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage'))) {
+    if(!toolbar.querySelector('[data-matt-suite-center]') && (canRegister() || viewerIsAdmin() || any('cms.center.access','cms.inbox.view','cms.search','cms.history.view','cms.notifications.view','cms.links.check','cms.integrity.check','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage'))) {
       const btn=document.createElement('button');btn.type='button';btn.dataset.mattSuiteCenter='1';btn.innerHTML='◎ CENTRUM MODERACJI';btn.addEventListener('click',()=>openCenter('history'));
       const backups=toolbar.querySelector('[data-cms-action="backups"]');toolbar.insertBefore(btn,backups||toolbar.querySelector('[data-cms-action="save"]'));
     }
@@ -1829,6 +1841,7 @@
 
   function install() {
     installTaskBadgeStyle();
+    window.addEventListener('matt-auth-change',()=>{if(centerTab==='register')closeCenter();});
     window.setInterval(()=>{if(!document.hidden)updateToolbarAlertBadge(true);},30000);
     purgeTrashOccasionally();
     document.addEventListener('click',trackEventOpenClicks,true);

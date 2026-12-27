@@ -261,7 +261,7 @@
 <script src="phasmophobia.js?v=clean-1"></script>
 <script src="app.js?v=20261223-partners-public-v3"></script>
 <script src="matt-login-alias.js?v=1"></script>
-<script src="auth-ui.js?v=20261221-owner-admin"></script>
+<script src="auth-ui.js?v=20261227-register-v2"></script>
 <script src="lobby-config.js?v=1"></script>
 <script src="lobby-panel.js?v=central-trash-2"></script>
 <script>
@@ -271,9 +271,14 @@
     const role = event?.detail?.role || window.currentUserRole || 'guest';
     if (loaded || (role !== 'admin' && role !== 'moderator')) return;
     loaded = true;
-    ['cms-admin.js?v=20261222-toolbar-phone','cms-suite.js?v=20261222-link-diagnostics-fix'].forEach(function(src){
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'moderation-register.css?v=20261227-register-v2';
+    document.head.appendChild(css);
+    ['cms-admin.js?v=20261222-toolbar-phone','moderation-register.js?v=20261227-register-v2','cms-suite.js?v=20261227-register-v2'].forEach(function(src){
       const script = document.createElement('script');
       script.src = src;
+      script.async = false;
       script.defer = true;
       document.body.appendChild(script);
     });
