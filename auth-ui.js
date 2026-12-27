@@ -4,7 +4,7 @@ const MATT_DEFAULT_AVATAR = "assets/pictures/social/default-avatar.svg";
 // Dodatkowe, bardziej szczegółowe uprawnienia. Są scalane z katalogiem Firebase,
 // aby były od razu dostępne w panelu Zarządzaj kontami bez dokładania plików wdrożeniowych do paczki strony.
 const MATT_EXTRA_PERMISSION_CATALOG = [
-  {permission:"moderation.register.view",group_name:"REJESTR MODERACJI",label:"Podgląd rejestru osób",description:"Dostęp do trzech list, powodów, dat oraz historii zmian. Bez edycji.",sort_order:680},
+  {permission:"moderation.register.view",group_name:"REJESTR MODERACJI",label:"Podgląd i dodawanie do obserwacji",description:"Dostęp do czterech list, powodów, dat i historii. Dodawanie nowych osób do obserwacji, bez edycji istniejących wpisów.",sort_order:680},
   {permission:"moderation.register.manage",group_name:"REJESTR MODERACJI",label:"Zarządzanie rejestrem osób",description:"Podgląd, dodawanie osób, edycja powodów i notatek oraz przenoszenie między listami.",sort_order:681},
   { permission:"cms.inbox.delete", group_name:"CENTRUM MODERACJI", label:"Wnioski — trwałe usuwanie", description:"Wymaga uprawnień do obsługi zgłoszeń.", sort_order:850 },
 
@@ -163,7 +163,7 @@ const MATT_EXTRA_PERMISSION_CATALOG = [
 
 function mattFriendlyPermissionLabel(permission) {
   const explicit = {
-    "moderation.register.view":"Podgląd rejestru osób",
+    "moderation.register.view":"Podgląd i dodawanie do obserwacji",
     "moderation.register.manage":"Zarządzanie rejestrem osób",
     "backups.manual.create":"Utwórz ręczną kopię zapasową",
     "backups.create":"Utwórz kopię zapasową",
@@ -735,8 +735,8 @@ const MATT_ACCESS_AREAS = [
     ['Alerty i diagnostyka','Powiadomienia, integralność i kontrola linków','cms.notifications.view cms.links.check cms.integrity.check'],
     ['Narzędzia edycji CMS','Podgląd strony, autozapis i blokady edycji','cms.preview.mode cms.forms.autosave cms.editlocks.view cms.locks.manage']
   ]},
-  {id:'register',name:'Rejestr moderacji',icon:'☷',desc:'Prywatna lista zbanowanych, niemile widzianych i odblokowanych',roots:[],packs:[
-    ['Podgląd rejestru','Wszystkie listy, notatki oraz historia decyzji','moderation.register.view'],
+  {id:'register',name:'Rejestr moderacji',icon:'☷',desc:'Prywatne listy: zbanowani, niemile widziani, odblokowani i do obserwacji',roots:[],packs:[
+    ['Podgląd i obserwacja','Wszystkie listy, notatki, historia oraz dodawanie do obserwacji','moderation.register.view'],
     ['Zarządzanie rejestrem','Dodawanie, edycja i przenoszenie osób (obejmuje podgląd)','moderation.register.manage']
   ]},
   {id:'backups',name:'Kopie i przywracanie',icon:'↶',desc:'Backupy, odzyskiwanie danych i wersje treści',roots:['backups','github'],packs:[

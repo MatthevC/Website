@@ -6,11 +6,12 @@
   const STATUS = {
     banned: {label:'Zbanowani', person:'Zbanowany/a', singular:'Ban', mark:'!', date:'bannedOn', reason:'banReason'},
     unwelcome: {label:'Niemile widziani', person:'Niemile widziany/a', singular:'Ostrzeżenie', mark:'!', date:'unwelcomeOn', reason:'unwelcomeReason'},
-    unbanned: {label:'Odblokowani', person:'Odblokowany/a', singular:'Odblokowanie', mark:'✓', date:'unbannedOn', reason:'unbanReason'}
+    unbanned: {label:'Odblokowani', person:'Odblokowany/a', singular:'Odblokowanie', mark:'✓', date:'unbannedOn', reason:'unbanReason'},
+    observation: {label:'Do obserwacji', person:'Do obserwacji', singular:'Obserwacja', mark:'◉', date:'observedOn', reason:'observationReason'}
   };
   const PLATFORM = {twitch:'Twitch',discord:'Discord',both:'Twitch i Discord',community:'Społeczność / inne'};
   const MAX_OTHER_ACCOUNTS = 6;
-  const FIELDS = ['nickname','twitchNick','discordNick','platform','status','bannedOn','banReason','unwelcomeOn','unwelcomeReason','unbannedOn','unbanReason','notes'];
+  const FIELDS = ['nickname','twitchNick','discordNick','platform','status','bannedOn','banReason','unwelcomeOn','unwelcomeReason','unbannedOn','unbanReason','observedOn','observationReason','notes'];
   const otherAccounts = row => Array.isArray(row?.otherAccounts) ? row.otherAccounts.filter(a=>a&&typeof a.platform==='string'&&typeof a.nickname==='string').slice(0,MAX_OTHER_ACCOUNTS).map(a=>({platform:a.platform,nickname:a.nickname})) : [];
   function accountList(row) {
     return [
@@ -64,7 +65,7 @@
     return {read:write||(p.role==='moderator'&&ids.includes(VIEW)),write};
   }
   function blank(status) {
-    return {nickname:'',twitchNick:'',discordNick:'',otherAccounts:[],platform:'twitch',status,bannedOn:'',banReason:'',unwelcomeOn:'',unwelcomeReason:'',unbannedOn:'',unbanReason:'',notes:'',[STATUS[status].date]:today()};
+    return {nickname:'',twitchNick:'',discordNick:'',otherAccounts:[],platform:'twitch',status,bannedOn:'',banReason:'',unwelcomeOn:'',unwelcomeReason:'',unbannedOn:'',unbanReason:'',observedOn:'',observationReason:'',notes:'',[STATUS[status].date]:today()};
   }
   function moveDraft(row,status) {
     const out={...Object.fromEntries(FIELDS.map(k=>[k,String(row[k]??'')])),otherAccounts:otherAccounts(row)};
@@ -89,10 +90,10 @@
     if(!d.nickname.trim())d.nickname=d.twitchNick.trim()||d.discordNick.trim()||d.otherAccounts[0]?.nickname||'';
     if(!d.nickname.trim())throw Error('Podaj przynajmniej jeden nick lub inne konto.');
     if(!own(STATUS,d.status)||!own(PLATFORM,d.platform))throw Error('Wybierz prawidłową listę i miejsce.');
-    for(const k of ['bannedOn','unwelcomeOn','unbannedOn']){
+    for(const k of ['bannedOn','unwelcomeOn','unbannedOn','observedOn']){
       if(!dateOK(d[k])||d[k]>today())throw Error('Podaj prawidłowe daty nie późniejsze niż dziś lub pozostaw puste.');
     }
-    for(const k of ['banReason','unwelcomeReason','unbanReason','notes'])if(d[k].length>2000)throw Error('Powody i notatki mogą mieć maksymalnie 2000 znaków każde.');
+    for(const k of ['banReason','unwelcomeReason','unbanReason','observationReason','notes'])if(d[k].length>2000)throw Error('Powody i notatki mogą mieć maksymalnie 2000 znaków każde.');
     if(!d[STATUS[d.status].reason].trim())throw Error('Uzupełnij powód bieżącej decyzji.');
     if(d.bannedOn&&d.unbannedOn&&d.unbannedOn<d.bannedOn)throw Error('Data odblokowania nie może być przed datą bana.');
     return d;
@@ -108,6 +109,13 @@
   function live(s) {return active===s && s.root.isConnected && !s.stopped;}
   function authorized(s) {return live(s)&&!isPreview()&&currentAccess().read&&s.auth?.currentUser?.uid===s.uid&&s.access.read;}
   function editable(s) {return authorized(s)&&currentAccess().write&&s.access.write;}
+  function mayAdd(s,status) {return own(STATUS,status)&&authorized(s)&&(editable(s)||status==='observation');}
+  function mayWrite(s,row,status) {return own(STATUS,status)&&(row?editable(s):mayAdd(s,status));}
+  function checkWrite(s,row,data) {
+    if(!mayWrite(s,row,data.status))throw Error('Nie masz dostępu do tej operacji.');
+    if(!editable(s)&&['bannedOn','banReason','unwelcomeOn','unwelcomeReason','unbannedOn','unbanReason'].some(k=>data[k]!==''))
+      throw Error('Z uprawnieniem podglądu możesz dodać tylko nową obserwację.');
+  }
   function closeDialog(s) {
     s.detailVersion++;
     const dialog=$(s.root,'.mr-dialog');
@@ -130,10 +138,11 @@
   function shell(s) {
     s.root.innerHTML='<section class="mr-register" aria-label="Rejestr moderacji">'+
       '<div class="mr-head"><div><h3>Rejestr moderacji</h3><p>Wewnętrzne decyzje dotyczące osób w społeczności.</p></div>'+
-      '<div class="mr-head-actions"><span class="mr-private">🔒 '+(editable(s)?'Dostęp do edycji':'Tylko podgląd')+'</span>'+
-      (editable(s)?'<button class="mr-btn mr-primary" type="button" data-add>＋ Dodaj osobę</button>':'')+'</div></div>'+
+      '<div class="mr-head-actions"><span class="mr-private">🔒 '+(editable(s)?'Pełne zarządzanie':'Podgląd i dodawanie do obserwacji')+'</span>'+
+      '<button class="mr-btn mr-primary" type="button" data-add>＋ Dodaj osobę</button>'+'</div></div>'+
       '<div class="mr-tabs" role="group" aria-label="Listy osób">'+Object.entries(STATUS).map(([id,m])=>
         '<button class="mr-tab mr-'+id+'" type="button" data-list="'+id+'" aria-pressed="false"><span class="mr-tab-mark" aria-hidden="true">'+m.mark+'</span><span class="mr-tab-label">'+m.label+'</span><strong data-count="'+id+'">0</strong></button>').join('')+'</div>'+
+      '<p class="mr-observation-hint" data-list-hint hidden>Osoby, którym warto się przyjrzeć z powodu dłuższej nieobecności, utraty zaufania lub sytuacji wymagającej wyjaśnienia. Obserwacja nie jest banem ani ostrzeżeniem.</p>'+
       '<div class="mr-controls"><label class="mr-search"><span aria-hidden="true">⌕</span><input type="search" data-search placeholder="Szukaj po nicku lub innym koncie…" aria-label="Szukaj po nicku lub innym koncie"></label>'+
       '<select data-platform aria-label="Filtr miejsca"><option value="">Wszystkie miejsca</option>'+Object.entries(PLATFORM).map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select>'+
       '<select data-sort aria-label="Sortowanie"><option value="recent">Ostatnio zmienione</option><option value="decision">Data decyzji</option><option value="nick">Nick A–Z</option></select></div>'+
@@ -161,8 +170,14 @@
       $(s.root,'[data-count="'+id+'"]').textContent=s.ready?s.rows.filter(r=>r.status===id).length:'—';
       $(s.root,'[data-list="'+id+'"]').setAttribute('aria-pressed',String(s.status===id));
     }
-    const add=$(s.root,'[data-add]');if(add)add.disabled=!s.ready;
+    const add=$(s.root,'[data-add]');
+    if(add){
+      add.hidden=!mayAdd(s,s.status);
+      add.disabled=!s.ready||!mayAdd(s,s.status);
+      add.textContent=s.status==='observation'?'＋ Dodaj do obserwacji':'＋ Dodaj osobę';
+    }
     const meta=STATUS[s.status];
+    const heading=$(s.root,'[data-list-hint]');if(heading){heading.hidden=s.status!=='observation';}
     let rows=s.rows.filter(r=>r.status===s.status&&(!s.platform||r.platform===s.platform)&&matchesSearch(r,s.search));
     rows.sort((a,b)=>s.sort==='nick'?a.nickname.localeCompare(b.nickname,'pl'):s.sort==='decision'?String(b[meta.date]||'').localeCompare(String(a[meta.date]||''))||millis(b.updatedAt)-millis(a.updatedAt):millis(b.updatedAt)-millis(a.updatedAt));
     const limit=15, pages=Math.max(1,Math.ceil(rows.length/limit));s.page=Math.min(s.page,pages);
@@ -215,7 +230,9 @@
   }
   function reasons(row) {
     const section=(title,date,reason)=>'<div class="mr-detail-card"><div><strong>'+title+'</strong><time>'+dateLabel(date)+'</time></div><p>'+noteText(reason)+'</p></div>';
-    return '<div class="mr-details">'+section('Powód bana',row.bannedOn,row.banReason)+section('Powód wpisania na listę niemile widzianych',row.unwelcomeOn,row.unwelcomeReason)+section('Powód odblokowania',row.unbannedOn,row.unbanReason)+
+    return '<div class="mr-details">'+
+      ((row.status==='observation'||row.observedOn||row.observationReason)?section('Powód objęcia obserwacją',row.observedOn,row.observationReason):'')+
+      section('Powód bana',row.bannedOn,row.banReason)+section('Powód wpisania na listę niemile widzianych',row.unwelcomeOn,row.unwelcomeReason)+section('Powód odblokowania',row.unbannedOn,row.unbanReason)+
       '<div class="mr-detail-card"><div><strong>Notatki wewnętrzne</strong></div><p>'+noteText(row.notes)+'</p></div></div>';
   }
   async function showInfo(s,row) {
@@ -254,18 +271,20 @@
       '<button class="mr-icon-btn mr-other-remove" data-remove-other type="button" aria-label="Usuń dodatkowe konto" title="Usuń konto">×</button></div>';
   }
   function showForm(s,row,target) {
-    if(!editable(s)||!s.ready||s.saving)return;
+    if(!mayWrite(s,row,target)||!s.ready||s.saving)return;
     const draft=row?moveDraft(row,target):blank(target);
     const changing=row&&row.status!==target;
-    const section=(label,dateKey,reasonKey)=>'<div class="mr-form-section"><label>'+label+' · data <input name="'+dateKey+'" type="date" max="'+today()+'" value="'+esc(draft[dateKey])+'"></label><label>Powód '+(STATUS[target].reason===reasonKey?' <span class="mr-required">*</span>':'')+'<textarea name="'+reasonKey+'" maxlength="2000" rows="3" '+(STATUS[target].reason===reasonKey?'required':'')+' placeholder="Opisz decyzję i okoliczności…">'+esc(draft[reasonKey])+'</textarea></label></div>';
+    const fullAccess=editable(s);
+    const section=(label,dateKey,reasonKey)=>'<div class="mr-form-section"><label>'+label+' · data <input name="'+dateKey+'" type="date" max="'+today()+'" value="'+esc(draft[dateKey])+'"></label><label>Powód '+(STATUS[target].reason===reasonKey?' <span class="mr-required">*</span>':'')+'<textarea name="'+reasonKey+'" maxlength="2000" rows="3" '+(STATUS[target].reason===reasonKey?'required':'')+' placeholder="'+(reasonKey==='observationReason'?'Np. długa nieobecność, utrata zaufania lub sytuacja do wyjaśnienia…':'Opisz decyzję i okoliczności…')+'">'+esc(draft[reasonKey])+'</textarea></label></div>';
     const dialog=dialogFrame(s,changing?'Przenieś osobę':row?'Edytuj wpis':'Dodaj osobę',changing?STATUS[row.status].label+' → '+STATUS[target].label:'Lista: '+STATUS[target].label,
       '<form data-form id="mr-record-form"><div class="mr-form-grid"><label>Nick wyświetlany <span class="mr-muted">(opcjonalnie)</span><input name="nickname" maxlength="80" autocomplete="off" value="'+esc(draft.nickname)+'" placeholder="Automatycznie z podanego konta"></label><label>Miejsce decyzji<select name="platform">'+Object.entries(PLATFORM).map(([id,label])=>'<option value="'+id+'" '+(draft.platform===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>'+
       '<section class="mr-accounts-editor"><h4>Powiązane konta</h4><div class="mr-form-grid"><label class="mr-twitch">Nick Twitch<input name="twitchNick" maxlength="80" autocomplete="off" value="'+esc(draft.twitchNick)+'" placeholder="Nazwa użytkownika Twitch"></label><label class="mr-discord">Nick Discord<input name="discordNick" maxlength="80" autocomplete="off" value="'+esc(draft.discordNick)+'" placeholder="Nazwa użytkownika Discord"></label></div>'+
       '<div class="mr-other-head"><strong>Inne konta</strong><button class="mr-btn" data-add-other type="button">＋ Dodaj konto</button></div><div class="mr-other-list" data-other-list>'+draft.otherAccounts.map(otherAccountRow).join('')+'</div>'+
       '<p class="mr-muted mr-date-tip">Podaj przynajmniej jeden nick. Pozostałe pola możesz zostawić puste. Zapisuj tylko wiarygodnie powiązane konta.</p></section>'+
-      (!row?'<label>Lista<select data-new-status>'+Object.entries(STATUS).map(([id,m])=>'<option value="'+id+'" '+(target===id?'selected':'')+'>'+m.label+'</option>').join('')+'</select></label>':'')+
+      (!row&&fullAccess?'<label>Lista<select data-new-status>'+Object.entries(STATUS).map(([id,m])=>'<option value="'+id+'" '+(target===id?'selected':'')+'>'+m.label+'</option>').join('')+'</select></label>':'')+
       '<p class="mr-muted mr-date-tip">Jeśli dokładna data jest nieznana, pozostaw pole puste.</p>'+
-      section('Ban','bannedOn','banReason')+section('Niemile widziani','unwelcomeOn','unwelcomeReason')+section('Odblokowanie','unbannedOn','unbanReason')+
+      section('Obserwacja','observedOn','observationReason')+
+      (fullAccess?section('Ban','bannedOn','banReason')+section('Niemile widziani','unwelcomeOn','unwelcomeReason')+section('Odblokowanie','unbannedOn','unbanReason'):'')+
       '<label>Notatki wewnętrzne<textarea name="notes" rows="4" maxlength="2000" placeholder="Dodatkowe ustalenia moderacji…">'+esc(draft.notes)+'</textarea></label>'+
       '<p class="mr-form-message" data-message role="alert"></p></form>',
       '<button class="mr-btn" type="button" data-cancel>Anuluj</button><button class="mr-btn mr-primary" type="submit" form="mr-record-form" data-submit>'+(changing?'Zapisz i przenieś':row?'Zapisz zmiany':'Dodaj do rejestru')+'</button>');
@@ -287,6 +306,7 @@
     let selectedStatus=target;
     $(dialog,'[data-new-status]')?.addEventListener('change',e=>{
       const next=e.target.value;
+      if(!mayAdd(s,next)){e.target.value=selectedStatus;return;}
       const prev=STATUS[selectedStatus],nextMeta=STATUS[next];
       // Zmieniaj wymagane pola bez kasowania tekstu już wpisanego przez moderatora.
       form.elements[prev.reason].required=false;
@@ -299,13 +319,13 @@
       const subtitle=$(dialog,'.mr-dialog-head p');if(subtitle)subtitle.textContent='Lista: '+STATUS[next].label;
     });
     form.onsubmit=async e=>{
-      e.preventDefault();if(!editable(s)||s.saving)return;
+      e.preventDefault();if(!mayWrite(s,row,selectedStatus)||s.saving)return;
       const message=$(dialog,'[data-message]');
       const data=Object.fromEntries(FIELDS.map(k=>[k,k==='status'?selectedStatus:String(form.elements[k]?.value||'').trim()]));
       data.otherAccounts=Array.from(otherList.querySelectorAll('[data-other-row]'),el=>({platform:$(el,'[data-other-platform]').value.trim(),nickname:$(el,'[data-other-nick]').value.trim()})).filter(a=>a.platform||a.nickname);
-      try{validate(data);}catch(error){message.textContent=error.message;return;}
+      try{validate(data);checkWrite(s,row,data);}catch(error){message.textContent=error.message;return;}
       if(s.rows.some(r=>r.id!==row?.id&&duplicateAccount(r,data))){
-        message.textContent='Jedno z tych kont występuje już w rejestrze. Wyszukaj istniejący wpis i edytuj go lub przenieś.';return;
+        message.textContent='Jedno z tych kont występuje już w rejestrze. '+(editable(s)?'Wyszukaj istniejący wpis i edytuj go lub przenieś.':'Wyszukaj istniejący wpis lub poproś osobę z uprawnieniem do zarządzania rejestrem o zmianę.');return;
       }
       s.saving=true;
       dialog.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=true);
@@ -322,12 +342,12 @@
     };
   }
   async function save(s,row,data) {
-    if(!editable(s))throw Error('Nie masz dostępu do edycji.');
+    checkWrite(s,row,data);
     const {f,db,uid}=s;
     const ref=row?f.doc(db,COLLECTION,row.id):f.doc(f.collection(db,COLLECTION));
     const revision=f.doc(f.collection(ref,'history'));
     await f.runTransaction(db,async tx=>{
-      if(!editable(s))throw Error('Dostęp do edycji został odebrany.');
+      checkWrite(s,row,data);
       const current=await tx.get(ref);
       if(row&&(!current.exists()||current.data().revision!==row.revision))throw Error('Ktoś zmienił ten wpis. Zamknij formularz i otwórz aktualny wpis ponownie.');
       if(!row&&current.exists())throw Error('Wpis już istnieje. Spróbuj ponownie.');
@@ -356,6 +376,7 @@
       if(!live(s))return;
       s.profile=profile.data()||{};s.access=profileAccess(uid,s.profile);
       if(!authorized(s))throw Error('Twoje konto nie ma dostępu do rejestru.');
+      if(!editable(s))s.status='observation';
       shell(s);
       // Listen for profile changes as well as records; never render cached records.
       s.unsubs.push(f.onSnapshot(pref,{includeMetadataChanges:true},snap=>{
@@ -363,7 +384,7 @@
         const oldWrite=s.access.write;
         s.profile=snap.data()||{};s.access=profileAccess(uid,s.profile);
         if(!authorized(s)){fail(s,'Dostęp został odebrany.');return;}
-        if(oldWrite!==s.access.write){closeDialog(s);shell(s);}
+        if(oldWrite!==s.access.write){closeDialog(s);if(!editable(s))s.status='observation';shell(s);}
       },e=>fail(s,errText(e))));
       s.unsubs.push(f.onSnapshot(f.collection(db,COLLECTION),{includeMetadataChanges:true},snap=>{
         if(!authorized(s))return;

@@ -22,7 +22,9 @@
 .mr-banned{--mr-accent:var(--mr-red,#ff8a93);--mr-tint:#3a2028}
 .mr-unwelcome{--mr-accent:var(--mr-amber,#f6bf66);--mr-tint:#3a3020}
 .mr-unbanned{--mr-accent:var(--mr-green,#7adab0);--mr-tint:#1b362b}
-.mr-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:18px}
+.mr-observation{--mr-accent:#a1bbff;--mr-tint:#263044}
+.mr-register .mr-observation-hint{margin:0 0 15px;padding:12px 14px;background:#1a2131;border:1px solid #3b4b6c;border-radius:9px;color:#c7d6fb;font-size:13px}
+.mr-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:18px}
 .mr-register .mr-tab{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:11px;align-items:center;text-align:left;background:var(--mr-bg);border:1px solid var(--mr-line);border-radius:11px;padding:13px;color:var(--mr-text);cursor:pointer;min-height:72px;transition:background .15s,border-color .15s}
 .mr-register .mr-tab:hover{background:var(--mr-panel);border-color:#64636c}
 .mr-register .mr-tab[aria-pressed=true]{border-color:var(--mr-accent);background:linear-gradient(115deg,var(--mr-tint),var(--mr-bg) 85%);box-shadow:inset 3px 0 var(--mr-accent)}
@@ -112,6 +114,7 @@
 .mr-form-message{font-size:13px;color:#ff9ea8;white-space:pre-wrap}
 .mr-form-message:empty{display:none}
 @media(max-width:850px){
+  .mr-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mr-tab{grid-template-columns:28px 1fr auto!important;gap:7px!important;padding:10px!important}
   .mr-tab .mr-tab-mark{width:28px;height:28px;font-size:16px}
   .mr-tab-label{font-size:12px}.mr-tab strong{font-size:21px}
