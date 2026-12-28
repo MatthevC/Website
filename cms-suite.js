@@ -85,7 +85,7 @@
   }
 
   let centerModal = null;
-  let centerTab = 'history';
+  let centerTab = 'inbox';
   let centerTrashAdmin = false;
   let trashCategory = 'all';
   let lastEventEditId = null;
@@ -576,7 +576,7 @@
   function paintToolbarNotificationCount() {
     const inbox = isStaff() && inboxCountReady && (viewerIsAdmin() || has('cms.inbox.view')) ? inboxNewCount : 0;
     const alerts = isStaff() && has('cms.notifications.view') ? unreadAlerts().length : 0;
-    const counts = {inbox, security: alerts, alerts};
+    const counts = {inbox, admin: alerts, security: alerts, alerts};
     const paint = (btn, count) => {
       if (!btn) return;
       const badges = [...btn.querySelectorAll('.matt-suite-count, [data-matt-inbox-badge], .matt-task-count')];
@@ -595,7 +595,7 @@
     const btn=document.querySelector('[data-matt-suite-center]');
     paint(btn,inbox+alerts);
     if(btn) btn.title=`Centrum Moderacji: ${inbox} wniosków do obsłużenia, ${alerts} alertów`;
-    document.querySelectorAll('[data-center-tab], [data-center-subtab]').forEach(btn=>paint(btn,counts[btn.dataset.centerTab || btn.dataset.centerSubtab]||0));
+    document.querySelectorAll('[data-center-tab], [data-center-section], [data-center-subtab]').forEach(btn=>paint(btn,counts[btn.dataset.centerTab || btn.dataset.centerSection || btn.dataset.centerSubtab]||0));
   }
   function installTaskBadgeStyle() {
     if(document.getElementById('matt-task-count-style'))return;
@@ -628,40 +628,55 @@
     } finally { inboxCheckPending = false; }
   }
 
-  // Jedna główna nawigacja; mniej używane narzędzia mają podzakładki.
+  // Dawne identyfikatory sekcji i narzędzi pozostają zgodne ze skrótami paska.
+  const ADMIN_SECTIONS = new Set(['settings','trash','security','history']);
   const centerGroups = () => [
     ['inbox','WNIOSKI / KONTAKT',isStaff() && (viewerIsAdmin() || has('cms.inbox.view'))?[['inbox','Wnioski',null]]:[]],
-    ['register','REJESTR OSÓB',canRegister()?[['register','Rejestr moderacji',null]]:[]],
     ['bots','BOTY', [['lobby','MATT LOBBY',null]].filter(()=>viewerIsAdmin() || any('lobby.conflicts.view','lobby.config.view'))],
-    ['history','HISTORIA',[[ 'history','Dziennik zmian','cms.history.view'],['search','Wyszukiwarka','cms.search']]],
-    ['security','BEZPIECZEŃSTWO',[[ 'alerts','Alerty','cms.notifications.view'],['integrity','Integralność','cms.integrity.check'],['maintenance','Konserwacja','site.maintenance.manage']]],
-    ['trash','KOSZ',centerTrashAdmin?[['trash','Kosz centralny',null]]:[]],
-    ['settings','USTAWIENIA',[[ 'links','Linki','cms.links.check'], ...(viewerIsAdmin() ? [['gmail','Gmail API',null]] : [])]]
+    ['register','KARTOTEKI',canRegister()?[['register','Kartoteki',null]]:[]],
+    ['settings','Ustawienia',[[ 'links','Test linków','cms.links.check'], ...(viewerIsAdmin() ? [['gmail','Gmail API',null]] : [])]],
+    ['trash','Kosz',centerTrashAdmin?[['trash','Kosz centralny',null]]:[]],
+    ['security','Bezpieczeństwo',[[ 'alerts','Alerty','cms.notifications.view'],['integrity','Integralność','cms.integrity.check'],['maintenance','Konserwacja','site.maintenance.manage']]],
+    ['history','Historia',[[ 'history','Historia wersji','cms.history.view'],['search','Wyszukiwarka CMS','cms.search']]]
   ].map(([id,label,children])=>[id,label,children.filter(([, ,permission])=>permission === null || has(permission))]).filter(([, ,children])=>children.length);
-  const centerTabs = () => centerGroups().flatMap(([, ,children])=>children);
 
-  async function openCenter(tab='history') {
+  function resolveCenterTab(groups, requested) {
+    const adminGroups=groups.filter(g=>ADMIN_SECTIONS.has(g[0]));
+    const group=groups.find(g=>g[0]===requested || g[2].some(c=>c[0]===requested))
+      || (requested==='admin' ? adminGroups[0] : null) || groups[0];
+    if(!group)return null;
+    const tab=group[2].some(c=>c[0]===requested)?requested:group[2][0][0];
+    const mainGroups=groups.filter(g=>!ADMIN_SECTIONS.has(g[0])).map(([id,label])=>[id,label]);
+    if(adminGroups.length)mainGroups.push(['admin','PANEL ADMINISTRACYJNY']);
+    return {group,tab,adminGroups,mainGroups,mainId:ADMIN_SECTIONS.has(group[0])?'admin':group[0]};
+  }
+
+  async function openCenter(tab=centerTab) {
     if (!canRegister() && !viewerIsAdmin() && !any('cms.center.access','cms.history.view','cms.search','cms.notifications.view','cms.integrity.check','cms.links.check','cms.inbox.view','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage')) return;
     centerTrashAdmin = viewerIsAdmin();
-    const groups = centerGroups();
-    const available = groups.flatMap(g=>g[2]);
-    if (!available.length) return;
-    const group = groups.find(g=>g[0]===tab || g[2].some(c=>c[0]===tab));
-    if (!group) tab=available[0][0];
-    else if (group[0]===tab && !group[2].some(c=>c[0]===tab)) tab=group[2][0][0];
-    const currentGroup=groups.find(g=>g[2].some(c=>c[0]===tab));
+    const selection=resolveCenterTab(centerGroups(),tab);
+    if(!selection)return;
+    const {group:currentGroup,adminGroups,mainGroups,mainId}=selection;
+    tab=selection.tab;
     window.MattModerationRegister?.unmount();
     centerTab=tab;
     const modal=ensureCenter();modal.classList.add('active');
     const nav=$('[data-center-tabs]',modal);
-    nav.innerHTML=groups.map(([id,label,children])=>`<button type="button" class="${currentGroup[0]===id?'active':''}" data-center-tab="${id}">${label}${id==='inbox'?` <span class="matt-inbox-notification" data-matt-inbox-badge ${!inboxCountReady||!inboxNewCount?'hidden':''}>${inboxNewCount>99?'99+':inboxNewCount}</span>`:''}</button>`).join('');
+    nav.innerHTML=mainGroups.map(([id,label])=>`<button type="button" class="${mainId===id?'active':''}" aria-pressed="${mainId===id}" data-center-tab="${id}">${label}</button>`).join('');
     $$('[data-center-tab]',nav).forEach(btn=>btn.onclick=()=>openCenter(btn.dataset.centerTab));
     refreshInboxBadge();
     const body=$('[data-center-body]',modal);
     body.innerHTML='';
+    if(mainId==='admin'){
+      const sections=document.createElement('nav');sections.className='matt-center-admin-sections';sections.setAttribute('aria-label','Sekcje panelu administracyjnego');
+      const icons={settings:'⚙',trash:'♲',security:'◈',history:'◷'};
+      sections.innerHTML=adminGroups.map(([id,label])=>`<button type="button" class="${id===currentGroup[0]?'active':''}" aria-pressed="${id===currentGroup[0]}" data-center-section="${id}"><span class="matt-admin-section-icon" aria-hidden="true">${icons[id]}</span><span>${label}</span></button>`).join('');
+      $$('[data-center-section]',sections).forEach(btn=>btn.onclick=()=>openCenter(btn.dataset.centerSection));
+      body.appendChild(sections);
+    }
     if(currentGroup[2].length>1){
       const sub=document.createElement('nav');sub.className='matt-center-subtabs';sub.setAttribute('aria-label','Narzędzia sekcji');
-      sub.innerHTML=currentGroup[2].map(([id,label])=>`<button type="button" class="${id===tab?'active':''}" data-center-subtab="${id}">${label}</button>`).join('');
+      sub.innerHTML=currentGroup[2].map(([id,label])=>`<button type="button" class="${id===tab?'active':''}" aria-pressed="${id===tab}" data-center-subtab="${id}">${label}</button>`).join('');
       $$('[data-center-subtab]',sub).forEach(btn=>btn.onclick=()=>openCenter(btn.dataset.centerSubtab));
       body.appendChild(sub);
     }
@@ -963,15 +978,77 @@
     openPreviewOverlay(`<div class="matt-json-inspector"><small>KLUCZ CMS</small><h3>${esc(key)}</h3><pre>${esc(JSON.stringify(value,null,2))}</pre></div>`,`CMS — ${key}`);
   }
 
+  let historySnapshot=null, historyRequest=null, historyGeneration=0;
+  let historyAccessKey='';
+  function historyPermissionsKey() {
+    return JSON.stringify([window.currentUserRole,!!window.currentUserIsAdmin,!!window.currentUserIsOwner,
+      window.currentUserProfile?.id||window.currentUserProfile?.uid||'',
+      [...(window.currentUserPermissions||[])].sort(),has('cms.history.view')]);
+  }
+  function resetHistory() {
+    historyGeneration++;historySnapshot=null;historyRequest=null;historyAccessKey='';
+  }
+  async function historyScope() {
+    if(!isStaff()||!has('cms.history.view'))return '';
+    const permissions=historyPermissionsKey();
+    const owner=await userId();
+    if(permissions!==historyPermissionsKey()||!owner||!has('cms.history.view'))return '';
+    return JSON.stringify([owner,permissions]);
+  }
   async function renderHistory(body) {
     if(!has('cms.history.view')) return;
-    const backups=await listBackupsRaw(80);
-    body.innerHTML=`<div class="matt-center-note"><strong>HISTORIA WERSJI</strong><p>Możesz otworzyć backup i przywrócić tylko wybraną sekcję CMS. Nie trzeba odtwarzać całej strony.</p></div><div class="matt-history-list">${backups.slice(0,30).map(b=>`<article><div><small>#${b.id} · ${b.backup_type==='manual'?'RĘCZNY':'AUTO'}</small><strong>${esc(b.label||'Backup')}</strong><span>${esc(fmt(b.created_at))} · ${esc(b.created_by_username||b.created_by||'system')}</span></div><button data-history-open="${b.id}">OTWÓRZ</button></article>`).join('')}</div>`;
-    $$('[data-history-open]',body).forEach(btn=>btn.onclick=()=>openBackupSections(Number(btn.dataset.historyOpen)));
+    const scope=await historyScope();
+    if(!body.isConnected||centerTab!=='history')return;
+    if(!scope){body.innerHTML='<div class="matt-center-empty">Brak aktywnego dostępu do historii. Otwórz ponownie Centrum Moderacji.</div>';return;}
+    if(historyAccessKey!==scope){resetHistory();historyAccessKey=scope;}
+    const valid=()=>body.isConnected&&centerTab==='history'&&historyAccessKey===scope&&has('cms.history.view');
+    body.innerHTML=`<section class="matt-manual-history"><header class="matt-history-toolbar"><div><h3>Historia wersji</h3><p>Otwórz kopię zapasową, aby przywrócić wybraną sekcję CMS.</p></div><div class="matt-history-actions"><span class="matt-history-last" data-history-last role="status" aria-live="polite"></span><button type="button" class="matt-history-refresh" data-history-refresh><span aria-hidden="true">↻</span> Odśwież</button></div></header><div class="matt-history-feedback" data-history-feedback role="status" aria-live="polite" hidden></div><div class="matt-history-list" data-history-rows></div></section>`;
+    const list=$('[data-history-rows]',body), last=$('[data-history-last]',body), refresh=$('[data-history-refresh]',body), feedback=$('[data-history-feedback]',body);
+    function draw() {
+      if(!valid())return;
+      const snapshot=historySnapshot;
+      last.textContent=snapshot?`Ostatnie pobranie: ${fmt(snapshot.at)}`:'Tryb ręczny';
+      list.innerHTML=!snapshot?'<div class="matt-center-empty">Kliknij „Odśwież”, aby pobrać ostatnie 30 wersji. Lista nie aktualizuje się automatycznie.</div>':
+        snapshot.rows.length?snapshot.rows.map(b=>`<article><div><small>#${esc(b.id)} · ${b.backup_type==='manual'?'RĘCZNY':'AUTO'}</small><strong>${esc(b.label||'Backup')}</strong><span>${esc(fmt(b.created_at))} · ${esc(b.created_by_username||b.created_by||'system')}</span></div><button type="button" data-history-open="${esc(b.id)}">OTWÓRZ</button></article>`).join(''):
+        '<div class="matt-center-empty">Nie znaleziono zapisanych wersji.</div>';
+      $$('[data-history-open]',list).forEach(btn=>btn.onclick=async()=>{
+        if(!valid()||btn.disabled)return;btn.disabled=true;
+        try{await openBackupSections(Number(btn.dataset.historyOpen),scope);}
+        catch(error){if(valid()){feedback.hidden=false;feedback.textContent='Nie udało się otworzyć wersji. Spróbuj ponownie.';}}
+        finally{btn.disabled=false;}
+      });
+    }
+    async function refreshHistory() {
+      if(!valid()||refresh.disabled)return;
+      refresh.disabled=true;
+      feedback.hidden=false;feedback.textContent='Pobieranie historii…';
+      const generation=historyGeneration;
+      try{
+        if(!historyRequest){
+          const task=(async()=>{
+            const rows=await listBackupsRaw(30);
+            if(generation!==historyGeneration||await historyScope()!==scope||generation!==historyGeneration)return;
+            historySnapshot={rows:rows.slice(0,30),at:Date.now()};
+          })();
+          historyRequest=task;
+          task.finally(()=>{if(historyRequest===task)historyRequest=null;}).catch(()=>{});
+        }
+        await historyRequest;
+        if(!valid())return;
+        draw();feedback.hidden=true;
+      }catch(error){
+        if(valid()){feedback.textContent='Nie udało się odświeżyć historii. Zachowano poprzednią listę, jeśli była dostępna.';feedback.hidden=false;}
+      }finally{if(valid())refresh.disabled=false;}
+    }
+    refresh.onclick=refreshHistory;
+    draw();
   }
 
-  async function openBackupSections(id) {
+  async function openBackupSections(id,scope) {
+    if(scope&&(historyAccessKey!==scope||await historyScope()!==scope))return;
+    const generation=historyGeneration;
     const backup=await getBackupRaw(id);
+    if(scope&&(generation!==historyGeneration||await historyScope()!==scope||generation!==historyGeneration))return;
     const snap=backup.snapshot||{};
     const cmsRows=(Array.isArray(snap.cms_data)?snap.cms_data:[]).filter(row=>canShowHistoryKey(row?.key));
     const eventCount=Array.isArray(snap.events)?snap.events.length:0;
@@ -1795,7 +1872,7 @@
   function injectToolbar() {
     const toolbar=document.getElementById('cms-admin-toolbar');if(!toolbar)return;
     if(!toolbar.querySelector('[data-matt-suite-center]') && (canRegister() || viewerIsAdmin() || any('cms.center.access','cms.inbox.view','cms.search','cms.history.view','cms.notifications.view','cms.links.check','cms.integrity.check','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage'))) {
-      const btn=document.createElement('button');btn.type='button';btn.dataset.mattSuiteCenter='1';btn.innerHTML='◎ CENTRUM MODERACJI';btn.addEventListener('click',()=>openCenter('history'));
+      const btn=document.createElement('button');btn.type='button';btn.dataset.mattSuiteCenter='1';btn.innerHTML='◎ CENTRUM MODERACJI';btn.addEventListener('click',()=>openCenter());
       const backups=toolbar.querySelector('[data-cms-action="backups"]');toolbar.insertBefore(btn,backups||toolbar.querySelector('[data-cms-action="save"]'));
     }
     if(false && has('cms.trash.view') && !toolbar.querySelector('[data-matt-suite-trash]')) {
@@ -1887,7 +1964,41 @@
 
   function install() {
     installTaskBadgeStyle();
-    window.addEventListener('matt-auth-change',()=>{if(centerTab==='register')closeCenter();});
+    const style=document.createElement('style');style.id='matt-admin-panel-style';
+    style.textContent=`
+      .matt-center-admin-sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px;margin-bottom:18px}
+      .matt-center-admin-sections button{display:flex;align-items:center;gap:12px;text-align:left;background:#191a20;border:1px solid #34353d;color:#d9dce4;padding:13px 15px;border-radius:10px;font:inherit;font-weight:750;cursor:pointer;min-height:54px}
+      .matt-center-admin-sections button:hover{border-color:#777984;color:#fff}
+      .matt-center-admin-sections button.active{border-color:#ec4553;background:linear-gradient(110deg,#301c23,#1a1b21);box-shadow:inset 3px 0 #f14c59;color:#fff}
+      .matt-admin-section-icon{width:29px;height:29px;display:grid;place-items:center;flex:none;border:1px solid #3c3e47;background:#242630;border-radius:8px;font-size:17px}
+      .matt-center-admin-sections button.active .matt-admin-section-icon{color:#ff858e;border-color:#653640;background:#49252e}
+      .matt-center-admin-sections button:focus-visible,.matt-history-refresh:focus-visible{outline:2px solid #fff;outline-offset:3px}
+      .matt-history-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 18px;background:#191a20;border:1px solid #34353d;border-radius:12px;margin:0 0 15px}
+      .matt-history-toolbar h3{margin:0 0 5px;color:#f5f5f7;font-size:21px}
+      .matt-history-toolbar p{margin:0;color:#a8abb5;font-size:13px;line-height:1.55}
+      .matt-history-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+      .matt-history-last{font-size:12px;color:#a8abb5}
+      .matt-history-refresh{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:9px 16px;border:1px solid #f14c59;background:#d92436;border-radius:9px;color:#fff;font:inherit;font-weight:750;cursor:pointer}
+      .matt-history-refresh:disabled{opacity:.55;cursor:wait}
+      .matt-history-feedback{font-size:13px;color:#d4d7df;padding:0 0 12px}
+      .matt-history-feedback[hidden]{display:none}
+      @media(max-width:600px){.matt-center-admin-sections{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.matt-center-admin-sections button{padding:10px 8px;gap:7px;font-size:12px}.matt-admin-section-icon{width:24px;height:24px;font-size:14px}.matt-history-toolbar{padding:13px}.matt-history-actions{width:100%;justify-content:space-between}}
+    `;
+    document.head.appendChild(style);
+    let lastHistoryPermissionKey=historyPermissionsKey();
+    window.addEventListener('matt-auth-change',()=>{
+      if(centerTab==='register')closeCenter();
+      const key=historyPermissionsKey();
+      if(key!==lastHistoryPermissionKey || !has('cms.history.view')){
+        lastHistoryPermissionKey=key;resetHistory();
+        if(centerTab==='history'){
+          closeCenter();
+          const body=centerModal?.querySelector('[data-center-body]');
+          if(body)body.innerHTML='';
+          document.getElementById('matt-suite-preview-overlay')?.classList.remove('active');
+        }
+      }
+    });
     // Cheap timer; actual Firestore reads are gated by ALERT_POLL_MS.
     window.setInterval(()=>{if(!document.hidden)updateToolbarAlertBadge();},60000);
     purgeTrashOccasionally();
@@ -1957,4 +2068,5 @@
 
   install();
 })();
+
 

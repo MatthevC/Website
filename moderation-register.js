@@ -6,8 +6,8 @@
   const STATUS = {
     banned: {label:'Zbanowani', person:'Zbanowany/a', singular:'Ban', mark:'!', date:'bannedOn', reason:'banReason'},
     unwelcome: {label:'Niemile widziani', person:'Niemile widziany/a', singular:'Ostrzeżenie', mark:'!', date:'unwelcomeOn', reason:'unwelcomeReason'},
-    unbanned: {label:'Odblokowani', person:'Odblokowany/a', singular:'Odblokowanie', mark:'✓', date:'unbannedOn', reason:'unbanReason'},
-    observation: {label:'Do obserwacji', person:'Do obserwacji', singular:'Obserwacja', mark:'◉', date:'observedOn', reason:'observationReason'}
+    observation: {label:'Do obserwacji', person:'Do obserwacji', singular:'Obserwacja', mark:'◉', date:'observedOn', reason:'observationReason'},
+    unbanned: {label:'Odblokowani', person:'Odblokowany/a', singular:'Odblokowanie', mark:'✓', date:'unbannedOn', reason:'unbanReason'}
   };
   const PLATFORM = {twitch:'Twitch',discord:'Discord',both:'Twitch i Discord',community:'Społeczność / inne'};
   const MAX_OTHER_ACCOUNTS = 6, MAX_CATEGORY = 80;
@@ -229,8 +229,8 @@
     $(s.root,'[data-retry]').onclick=()=>mount(s.root);
   }
   function shell(s) {
-    s.root.innerHTML='<section class="mr-register" aria-label="Rejestr moderacji">'+
-      '<div class="mr-head"><div><h3>Rejestr moderacji</h3><p>Wewnętrzne decyzje dotyczące osób w społeczności.</p></div>'+
+    s.root.innerHTML='<section class="mr-register" aria-label="Kartoteki moderacji">'+
+      '<div class="mr-head"><div><h3>Kartoteki moderacji</h3><p>Wewnętrzne decyzje dotyczące osób w społeczności.</p></div>'+
       '<div class="mr-head-actions"><span class="mr-private">🔒 '+(editable(s)?'Pełne zarządzanie':'Podgląd i dodawanie do obserwacji')+'</span>'+
       '<button class="mr-btn mr-primary" type="button" data-add>＋ Dodaj osobę</button>'+'</div></div>'+
       '<div class="mr-tabs" role="group" aria-label="Listy osób">'+Object.entries(STATUS).map(([id,m])=>
@@ -733,5 +733,6 @@
   window.addEventListener('matt-auth-change',unmount);
   window.MattModerationRegister={mount,unmount};
 })();
+
 
 

@@ -729,13 +729,13 @@ const MATT_ACCESS_AREAS = [
     ['Obsługa konfliktów','Dodawanie i edycja konfliktów','lobby.conflicts.create lobby.conflicts.edit'],
     ['Usuwanie konfliktów','Usuwanie istniejących wpisów','lobby.conflicts.delete']
   ]},
-  {id:'center',name:'Centrum Moderacji',icon:'◎',desc:'Panel, alerty, historia, narzędzia CMS i rejestr osób',roots:['cms','statistics','audit'],packs:[
+  {id:'center',name:'Centrum Moderacji',icon:'◎',desc:'Panel, alerty, historia, narzędzia CMS i kartoteki',roots:['cms','statistics','audit'],packs:[
     ['Dostęp do centrum','Otwieranie panelu moderacji','cms.center.access'],
     ['Historia i statystyki','Podgląd historii, wyszukiwanie i logi','cms.history.view cms.search statistics.view audit.view'],
     ['Alerty i diagnostyka','Powiadomienia, integralność i kontrola linków','cms.notifications.view cms.links.check cms.integrity.check'],
     ['Narzędzia edycji CMS','Podgląd strony, autozapis i blokady edycji','cms.preview.mode cms.forms.autosave cms.editlocks.view cms.locks.manage'],
-    ['Rejestr moderacji: podgląd i obserwacja','Wszystkie cztery listy, notatki, historia oraz dodawanie do obserwacji','moderation.register.view'],
-    ['Rejestr moderacji: zarządzanie','Dodawanie, edycja i przenoszenie osób (obejmuje podgląd)','moderation.register.manage']
+    ['Kartoteki: podgląd i obserwacja','Wszystkie cztery listy, notatki, historia oraz dodawanie do obserwacji','moderation.register.view'],
+    ['Kartoteki: zarządzanie','Dodawanie, edycja i przenoszenie osób (obejmuje podgląd)','moderation.register.manage']
   ]},
   {id:'backups',name:'Kopie i przywracanie',icon:'↶',desc:'Backupy, odzyskiwanie danych i wersje treści',roots:['backups','github'],packs:[
     ['Podgląd i tworzenie kopii','Przeglądanie i ręczne tworzenie backupów','backups.view backups.manual.create backups.create'],
@@ -1758,3 +1758,4 @@ window.addEventListener('focus', async () => {
     if (session) await mattEnforceAccountSecurity(session, window.currentUserProfile);
   } catch (_) {}
 });
+
