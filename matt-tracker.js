@@ -3,6 +3,7 @@
   const URL='https://matt-world-tracker.mateuszchrusciel95.workers.dev';
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt=v=>v?new Date(v).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw',dateStyle:'short',timeStyle:'short'}):'Nie wykryto';
+  const fmtSignal=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw',dateStyle:'short',timeStyle:'medium'}):'Brak';
   const num=v=>v==null?'—':Number(v).toLocaleString('pl-PL');
   const duration=v=>v==null?'—':Math.floor(v/3600)+' h '+Math.floor(v%3600/60)+' min';
   const roleLabels={moderator:'Moderator',vip:'VIP',viewer:'Widz',broadcaster:'Twórca',bot:'Bot'};
@@ -19,6 +20,7 @@
     const r=await fetch(URL+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
     let x;try{x=await r.json();}catch(_){throw new Error('Nieprawidłowa odpowiedź serwera TRACKER.');}
     if(!r.ok||!x.ok)throw new Error(x.error||'Nie udało się wykonać operacji.');
+    x.receivedMono=performance.now();
     return x;
   }
   async function refreshBadge(){
@@ -33,7 +35,7 @@
     if(!root||busy)return;
     const generation=scope;busy=true;
     try{const x=await api('/panel');if(generation!==scope||!root)return;const completed=!!syncWatchId&&x.syncedRequest===syncWatchId;state=x;lastBadge=Date.now();setAlerts(x.alerts?.length||0);paint();watchSync();if(completed)feedback('Synchronizacja zakończona. Raport jest aktualny.');}
-    catch(e){if(generation!==scope||!root)return;if(!state)root.innerHTML='<div class="mt-empty"><strong>Nie udało się otworzyć MATT TRACKER.</strong><p>'+esc(e.message)+'</p><button data-tr-action="refresh">Spróbuj ponownie</button></div>';else if(!quiet)feedback(e.message,true);if(!state)root.querySelector('[data-tr-action]')?.addEventListener('click',()=>load());}
+    catch(e){if(generation!==scope||!root)return;if(!state)root.innerHTML='<div class="mt-empty"><strong>Nie udało się otworzyć MATT TRACKER.</strong><p>'+esc(e.message)+'</p><button data-tr-action="refresh">Spróbuj ponownie</button></div>';else {updateSyncStatus();if(!quiet)feedback(e.message,true);}if(!state)root.querySelector('[data-tr-action]')?.addEventListener('click',()=>load());}
     finally{if(generation===scope)busy=false;}
   }
   async function mount(el){unmount();root=el;tab='overview';period='all';search='';rank='messages';roleFilter='all';page=0;root.innerHTML='<div class="mt-empty">Ładowanie MATT TRACKER…</div>';await load();if(root===el)timer=setInterval(()=>{if(!document.hidden&&!detail&&!syncTimer)load({quiet:true});},120000);}
@@ -48,16 +50,16 @@
   const allUsers=()=>state?.report?.users?.filter(u=>!['bot','broadcaster'].includes(u.role))||[];
   const days=u=>u.lastSeen?Math.max(0,Math.floor((Date.now()-Date.parse(u.lastSeen))/86400000))+' dni':'Brak danych';
   const pending=()=>!!(state?.control?.enabled&&state.control.syncId&&state.syncedRequest!==state.control.syncId);
-  const timedOut=()=>pending()&&syncWatchId===state.control.syncId&&Date.now()>=syncDeadline;
+  const timedOut=()=>pending()&&syncWatchId===state.control.syncId&&performance.now()>=syncDeadline;
   function updateSyncStatus(){
     if(!root||!state)return;
     const s=status(),box=root.querySelector('.mt-status'),b=root.querySelector('[data-tr-action="sync"]');
-    if(box){box.className='mt-status '+s[0];box.querySelector('strong').textContent=s[1];box.querySelector('div small').textContent=s[2];const stamps=box.querySelectorAll('.mt-status-right small');stamps[0].textContent='Ostatni sygnał: '+(state.status?.at?fmt(state.status.at):'Brak');stamps[1].textContent='Raport: '+(state.publishedAt?fmt(state.publishedAt):'Jeszcze nie opublikowano');}
+    if(box){box.className='mt-status '+s[0];box.querySelector('strong').textContent=s[1];box.querySelector('div small').textContent=s[2];const stamps=box.querySelectorAll('.mt-status-right small');stamps[0].textContent='Ostatni sygnał: '+fmtSignal(state.status?.at);stamps[1].textContent='Raport: '+(state.publishedAt?fmtSignal(state.publishedAt):'Jeszcze nie opublikowano');if(stamps[2])stamps[2].textContent='Stan sprawdzono: '+fmtSignal(state.serverNow);}
     if(b){b.disabled=!state.control.enabled||(pending()&&!timedOut());b.textContent='⇄ '+(timedOut()?'Ponów synchronizację':pending()?'Synchronizacja oczekuje':'Synchronizuj teraz');}
   }
   function watchSync(){
     if(!pending()){clearTimeout(syncTimer);syncTimer=null;syncWatchId='';syncDeadline=0;return;}
-    if(syncWatchId!==state.control.syncId){clearTimeout(syncTimer);syncTimer=null;syncWatchId=state.control.syncId;syncDeadline=Date.now()+SYNC_WAIT;}
+    if(syncWatchId!==state.control.syncId){clearTimeout(syncTimer);syncTimer=null;syncWatchId=state.control.syncId;syncDeadline=performance.now()+SYNC_WAIT;}
     if(timedOut()){
       updateSyncStatus();
       feedback('Brak potwierdzenia synchronizacji. Sprawdź sygnał kolektora na komputerze i ponów próbę.',true);
@@ -91,11 +93,22 @@
   }
   function status(){
     const s=state.status,c=state.control;
-    if(!s||Date.now()-Date.parse(s.at)>120000)return ['offline','Komputer offline','Brak aktualnego sygnału z kolektora.'];
+    // Cloudflare timestamps must be compared with the same server's clock,
+    // never with the viewer's potentially incorrect Windows/browser clock.
+    const now=Date.parse(state.serverNow);
+    if(!Number.isFinite(now))return ['waiting','Stan niepotwierdzony','Brak czasu serwera. Zaktualizuj Worker MATT TRACKER i odśwież widok.'];
+    if(Number.isFinite(state.receivedMono)&&performance.now()-state.receivedMono>180000)
+      return ['waiting','Stan wymaga odświeżenia','Brak świeżego odczytu stanu z serwera. Odśwież widok.'];
+    const fresh=v=>{const t=Date.parse(v);return Number.isFinite(t)&&now-t>=-10000&&now-t<=120000;};
+    const signalFresh=fresh(s?.at),reportFresh=fresh(state.publishedAt);
+    // Either a recent heartbeat or a recent accepted upload proves contact.
+    // A report alone does not establish a current Twitch/EventSub connection.
+    if(!signalFresh&&!reportFresh)return ['offline','Komputer offline','Serwer nie odebrał sygnału ani raportu przez ponad 2 minuty.'];
+    if(!signalFresh)return ['waiting','Komputer odpowiada','Odebrano świeży raport; oczekiwanie na aktualny sygnał stanu kolektora.'];
     if(s.epoch!==c.epoch||s.recording!==c.enabled)return ['waiting','Polecenie oczekuje','Bot zastosuje ustawienie przy kolejnym połączeniu.'];
-    if(!c.enabled)return ['offline','Monitorowanie wyłączone','Dane historyczne pozostają dostępne.'];
-    if(!s.connected||s.error)return ['waiting','Ograniczone działanie',s.error||'Oczekiwanie na połączenie z Twitch.'];
-    return ['online',s.live?'Transmisja trwa':'Bot gotowy',s.live?'Zbieranie danych lokalnie.':'Oczekiwanie na transmisję.'];
+    if(!c.enabled)return ['offline','Monitorowanie wyłączone','Komputer połączony. Dane historyczne pozostają dostępne.'];
+    if(!s.connected||s.error)return ['waiting','Ograniczone działanie',s.error||'Komputer połączony; oczekiwanie na połączenie z Twitch.'];
+    return ['online',s.live?'Transmisja trwa':'Bot gotowy',s.live?'Zbieranie danych lokalnie.':'Komputer połączony. Oczekiwanie na transmisję.'];
   }
   const metricNames={messages:'Wiadomości',seconds:'Czas na czacie (szac.)',streams:'Transmisje',lurks:'Transmisje bez wiadomości',gifts:'Podarowane suby',bits:'Bitsy',subMonths:'Ujawniony staż suba',giftKnown:'Znane łączne gifty'};
   const metricValue=(u,k)=>k==='subMonths'||k==='giftKnown'?u[k]:metrics(u)[k];
@@ -115,7 +128,7 @@
     const tabs=[['overview','Przegląd'],['people','Widzowie'],['lurkers','Lurkerzy'],['staff','Moderacja i VIP'],['alerts','Alerty'+(list.length?' ('+list.length+')':'')],...(a.support?[['support','Subskrypcje i wsparcie']]:[]),['rankings','Rankingi'],['streams','Transmisje']];
     if(!tabs.some(x=>x[0]===tab))tab='overview';
     root.innerHTML='<section class="mt"><header class="mt-head"><div><h2>MATT TRACKER</h2><p>Aktywność społeczności Twitch · MatthevC</p></div><div class="mt-actions"><button data-tr-action="refresh" title="Pobierz ostatni raport">↻ Odśwież widok</button>'+(a.control?'<button data-tr-action="sync" '+(!state.control.enabled||(pending()&&!timedOut())?'disabled':'')+'>⇄ '+(timedOut()?'Ponów synchronizację':pending()?'Synchronizacja oczekuje':'Synchronizuj teraz')+'</button><button class="'+(state.control.enabled?'mt-danger':'mt-primary')+'" data-tr-action="toggle">'+(state.control.enabled?'■ Zatrzymaj bota':'▶ Włącz bota')+'</button>':'')+'</div></header>'+
-      '<div class="mt-status '+s[0]+'"><span class="mt-dot"></span><div><strong>'+esc(s[1])+'</strong><small>'+esc(s[2])+'</small></div><div class="mt-status-right"><small>Ostatni sygnał: '+(state.status?.at?fmt(state.status.at):'Brak')+'</small><small>Raport: '+(state.publishedAt?fmt(state.publishedAt):'Jeszcze nie opublikowano')+'</small></div></div>'+
+      '<div class="mt-status '+s[0]+'"><span class="mt-dot"></span><div><strong>'+esc(s[1])+'</strong><small>'+esc(s[2])+'</small></div><div class="mt-status-right"><small>Ostatni sygnał: '+fmtSignal(state.status?.at)+'</small><small>Raport: '+(state.publishedAt?fmtSignal(state.publishedAt):'Jeszcze nie opublikowano')+'</small><small>Stan sprawdzono: '+fmtSignal(state.serverNow)+'</small></div></div>'+
       '<div class="mt-feedback" role="status" data-tr-feedback></div><nav class="mt-tabs" aria-label="Statystyki">'+tabs.map(([k,t])=>'<button data-tr-tab="'+k+'" class="'+(tab===k?'active':'')+'" aria-pressed="'+(tab===k)+'">'+esc(t)+'</button>').join('')+'</nav><div data-tr-body></div>'+
       (detail&&users.some(u=>u.id===detail)?drawDetail(users.find(u=>u.id===detail)):'')+'</section>';
     const body=root.querySelector('[data-tr-body]');
@@ -171,4 +184,5 @@
   }
   window.MattTracker={mount,unmount,reset,refreshBadge,alertCount:()=>alerts};
 })();
+
 
