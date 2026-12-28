@@ -10,8 +10,47 @@
     observation: {label:'Do obserwacji', person:'Do obserwacji', singular:'Obserwacja', mark:'◉', date:'observedOn', reason:'observationReason'}
   };
   const PLATFORM = {twitch:'Twitch',discord:'Discord',both:'Twitch i Discord',community:'Społeczność / inne'};
-  const MAX_OTHER_ACCOUNTS = 6;
-  const FIELDS = ['nickname','twitchNick','discordNick','platform','status','bannedOn','banReason','unwelcomeOn','unwelcomeReason','unbannedOn','unbanReason','observedOn','observationReason','notes'];
+  const MAX_OTHER_ACCOUNTS = 6, MAX_CATEGORY = 80;
+  const NO_CATEGORY = 'none', NEW_CATEGORY = 'new';
+  // Categories are derived from the already loaded, authorized register rows.
+  // No additional Firestore document, listener or query is needed.
+  const categoryText = value => typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/g,' ') : '';
+  const categoryKey = value => categoryText(value).toLocaleLowerCase('pl');
+  const categoryValue = value => categoryKey(value) ? 'cat:'+categoryKey(value) : NO_CATEGORY;
+  function categories(rows) {
+    const labels=new Map();
+    for(const row of rows){
+      const label=categoryText(row.category),key=categoryKey(label);
+      if(key&&!labels.has(key))labels.set(key,label);
+    }
+    return [...labels.entries()].sort((a,b)=>a[1].localeCompare(b[1],'pl')).map(([key,label])=>({value:'cat:'+key,label}));
+  }
+  function canonicalCategory(rows,value) {
+    const label=categoryText(value);
+    return categories(rows).find(c=>c.value===categoryValue(label))?.label || label;
+  }
+  function matchesCategory(row,filter) {
+    return !filter || categoryValue(row.category)===filter;
+  }
+  function categoryBadge(row,showEmpty=false) {
+    const label=categoryText(row.category);
+    return label?'<span class="mr-category-tag" title="'+esc(label)+'">'+esc(label)+'</span>'
+      :showEmpty?'<span class="mr-category-empty">Bez kategorii</span>':'';
+  }
+  function categoryOptions(rows) {
+    return categories(rows).map(c=>'<option value="'+esc(c.value)+'">'+esc(c.label)+'</option>').join('');
+  }
+  function syncCategoryFilter(s) {
+    const select=$(s.root,'[data-category]');
+    if(!select)return;
+    const items=categories(s.rows);
+    if(s.category&&s.category!==NO_CATEGORY&&!items.some(c=>c.value===s.category)&&s.ready)s.category='';
+    const options='<option value="">Wszystkie kategorie</option><option value="'+NO_CATEGORY+'">Bez kategorii</option>'+categoryOptions(s.rows);
+    if(select._categoryOptions!==options){select.innerHTML=options;select._categoryOptions=options;}
+    select.value=s.category;
+    select.disabled=!s.ready;
+  }
+  const FIELDS = ['nickname','twitchNick','discordNick','platform','category','status','bannedOn','banReason','unwelcomeOn','unwelcomeReason','unbannedOn','unbanReason','observedOn','observationReason','notes'];
   const otherAccounts = row => Array.isArray(row?.otherAccounts) ? row.otherAccounts.filter(a=>a&&typeof a.platform==='string'&&typeof a.nickname==='string').slice(0,MAX_OTHER_ACCOUNTS).map(a=>({platform:a.platform,nickname:a.nickname})) : [];
   function accountList(row) {
     return [
@@ -65,7 +104,7 @@
     return {read:write||(p.role==='moderator'&&ids.includes(VIEW)),write};
   }
   function blank(status) {
-    return {nickname:'',twitchNick:'',discordNick:'',otherAccounts:[],platform:'twitch',status,bannedOn:'',banReason:'',unwelcomeOn:'',unwelcomeReason:'',unbannedOn:'',unbanReason:'',observedOn:'',observationReason:'',notes:'',[STATUS[status].date]:today()};
+    return {nickname:'',twitchNick:'',discordNick:'',otherAccounts:[],platform:'twitch',category:'',status,bannedOn:'',banReason:'',unwelcomeOn:'',unwelcomeReason:'',unbannedOn:'',unbanReason:'',observedOn:'',observationReason:'',notes:'',[STATUS[status].date]:today()};
   }
   function moveDraft(row,status) {
     const out={...Object.fromEntries(FIELDS.map(k=>[k,String(row[k]??'')])),otherAccounts:otherAccounts(row)};
@@ -89,6 +128,7 @@
     if(new Set(keys).size!==keys.length)throw Error('To samo konto zostało wpisane więcej niż raz.');
     if(!d.nickname.trim())d.nickname=d.twitchNick.trim()||d.discordNick.trim()||d.otherAccounts[0]?.nickname||'';
     if(!d.nickname.trim())throw Error('Podaj przynajmniej jeden nick lub inne konto.');
+    if(typeof d.category!=='string'||d.category.length>MAX_CATEGORY||/[\u0000-\u001f\u007f]/.test(d.category))throw Error('Kategoria może mieć maksymalnie '+MAX_CATEGORY+' znaków i nie może zawierać znaków sterujących.');
     if(!own(STATUS,d.status)||!own(PLATFORM,d.platform))throw Error('Wybierz prawidłową listę i miejsce.');
     for(const k of ['bannedOn','unwelcomeOn','unbannedOn','observedOn']){
       if(!dateOK(d[k])||d[k]>today())throw Error('Podaj prawidłowe daty nie późniejsze niż dziś lub pozostaw puste.');
@@ -144,6 +184,7 @@
         '<button class="mr-tab mr-'+id+'" type="button" data-list="'+id+'" aria-pressed="false"><span class="mr-tab-mark" aria-hidden="true">'+m.mark+'</span><span class="mr-tab-label">'+m.label+'</span><strong data-count="'+id+'">0</strong></button>').join('')+'</div>'+
       '<p class="mr-observation-hint" data-list-hint hidden>Osoby, którym warto się przyjrzeć z powodu dłuższej nieobecności, utraty zaufania lub sytuacji wymagającej wyjaśnienia. Obserwacja nie jest banem ani ostrzeżeniem.</p>'+
       '<div class="mr-controls"><label class="mr-search"><span aria-hidden="true">⌕</span><input type="search" data-search placeholder="Szukaj po nicku lub innym koncie…" aria-label="Szukaj po nicku lub innym koncie"></label>'+
+      '<select data-category aria-label="Filtr kategorii" title="Pokaż osoby z jednej wybranej kategorii"><option value="">Wszystkie kategorie</option></select>'+
       '<select data-platform aria-label="Filtr miejsca"><option value="">Wszystkie miejsca</option>'+Object.entries(PLATFORM).map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select>'+
       '<select data-sort aria-label="Sortowanie"><option value="recent">Ostatnio zmienione</option><option value="decision">Data decyzji</option><option value="nick">Nick A–Z</option></select></div>'+
       '<div class="mr-list-meta"><span data-result aria-live="polite"></span><span data-sync class="mr-muted" role="status">Ładowanie…</span></div>'+
@@ -155,6 +196,7 @@
     $(s.root,'[data-sort]').value=s.sort;
     s.root.querySelectorAll('[data-list]').forEach(btn=>btn.onclick=()=>{s.status=btn.dataset.list;s.page=1;renderList(s);});
     $(s.root,'[data-search]').oninput=e=>{s.search=e.target.value;s.page=1;renderList(s);};
+    $(s.root,'[data-category]').onchange=e=>{s.category=e.target.value;s.page=1;renderList(s);};
     $(s.root,'[data-platform]').onchange=e=>{s.platform=e.target.value;s.page=1;renderList(s);};
     $(s.root,'[data-sort]').onchange=e=>{s.sort=e.target.value;s.page=1;renderList(s);};
     $(s.root,'[data-add]')?.addEventListener('click',()=>showForm(s,null,s.status));
@@ -178,19 +220,20 @@
     }
     const meta=STATUS[s.status];
     const heading=$(s.root,'[data-list-hint]');if(heading){heading.hidden=s.status!=='observation';}
-    let rows=s.rows.filter(r=>r.status===s.status&&(!s.platform||r.platform===s.platform)&&matchesSearch(r,s.search));
+    syncCategoryFilter(s);
+    let rows=s.rows.filter(r=>r.status===s.status&&(!s.platform||r.platform===s.platform)&&matchesCategory(r,s.category)&&matchesSearch(r,s.search));
     rows.sort((a,b)=>s.sort==='nick'?a.nickname.localeCompare(b.nickname,'pl'):s.sort==='decision'?String(b[meta.date]||'').localeCompare(String(a[meta.date]||''))||millis(b.updatedAt)-millis(a.updatedAt):millis(b.updatedAt)-millis(a.updatedAt));
     const limit=15, pages=Math.max(1,Math.ceil(rows.length/limit));s.page=Math.min(s.page,pages);
     $(s.root,'[data-result]').textContent=s.ready?meta.label+' · '+rows.length+' '+(rows.length===1?'osoba':'osób'):'';
     $(s.root,'[data-sync]').textContent=s.ready?'Dane aktualne':'Oczekiwanie na bazę…';
     const pager=$(s.root,'[data-pages]');
     if(!s.ready||!rows.length){
-      records.innerHTML='<div class="mr-empty"><span class="mr-empty-icon" aria-hidden="true">'+(s.ready?'☷':'…')+'</span><strong>'+(s.ready?'Brak osób na tej liście':'Ładowanie rejestru…')+'</strong><p>'+(s.ready?(s.search||s.platform?'Zmień kryteria wyszukiwania.':'Tutaj pojawią się wpisy przypisane do tej listy.'):'Czekamy na potwierdzenie dostępu z serwera.')+'</p></div>';
+      records.innerHTML='<div class="mr-empty"><span class="mr-empty-icon" aria-hidden="true">'+(s.ready?'☷':'…')+'</span><strong>'+(s.ready?'Brak osób na tej liście':'Ładowanie rejestru…')+'</strong><p>'+(s.ready?(s.search||s.platform||s.category?'Zmień kryteria wyszukiwania lub kategorię.':'Tutaj pojawią się wpisy przypisane do tej listy.'):'Czekamy na potwierdzenie dostępu z serwera.')+'</p></div>';
       pager.innerHTML='';return;
     }
-    records.innerHTML='<div class="mr-table"><div class="mr-table-head"><span>Osoba</span><span>Miejsce</span><span>Data decyzji</span><span>Akcje</span></div>'+
+    records.innerHTML='<div class="mr-table"><div class="mr-table-head"><span>Osoba</span><span>Kategoria</span><span>Miejsce</span><span>Data decyzji</span><span>Akcje</span></div>'+
       rows.slice((s.page-1)*limit,s.page*limit).map(r=>'<article class="mr-row mr-'+r.status+'"><div class="mr-person"><span class="mr-avatar" aria-hidden="true">'+esc(r.nickname.slice(0,2).toLocaleUpperCase('pl'))+'</span><div><strong>'+esc(r.nickname)+'</strong><small>'+esc(meta.singular)+'</small>'+accountPreview(r)+'</div></div>'+
-        '<span class="mr-place">'+esc(PLATFORM[r.platform]||'Inne')+'</span><span class="mr-date">'+dateLabel(r[meta.date])+'</span><div class="mr-row-actions">'+
+        '<div class="mr-category-cell">'+categoryBadge(r,true)+'</div><span class="mr-place">'+esc(PLATFORM[r.platform]||'Inne')+'</span><span class="mr-date">'+dateLabel(r[meta.date])+'</span><div class="mr-row-actions">'+
         '<button class="mr-icon-btn" data-info="'+esc(r.id)+'" type="button" title="Szczegóły i historia" aria-label="Informacje: '+esc(r.nickname)+'"><span aria-hidden="true">i</span></button>'+
         (editable(s)?'<button class="mr-btn" data-edit="'+esc(r.id)+'" type="button">Edytuj</button><button class="mr-btn mr-move" data-move="'+esc(r.id)+'" type="button" title="Przenieś do innej listy">Przenieś →</button>':'')+'</div></article>').join('')+'</div>';
     records.querySelectorAll('[data-info],[data-edit],[data-move]').forEach(btn=>btn.onclick=()=>{
@@ -237,7 +280,7 @@
   }
   async function showInfo(s,row) {
     const dialog=dialogFrame(s,row.nickname,'Informacje o osobie',
-      '<div class="mr-info-top">'+badge(row.status)+'<span>'+esc(PLATFORM[row.platform]||'Inne')+'</span><span class="mr-muted">Zmieniono: '+esc(timeLabel(row.updatedAt))+'</span></div>'+accountsPanel(row)+reasons(row)+
+      '<div class="mr-info-top">'+badge(row.status)+categoryBadge(row,true)+'<span>'+esc(PLATFORM[row.platform]||'Inne')+'</span><span class="mr-muted">Zmieniono: '+esc(timeLabel(row.updatedAt))+'</span></div>'+accountsPanel(row)+reasons(row)+
       '<div class="mr-history-head"><h4>Historia decyzji i edycji</h4><span class="mr-muted">Ostatnie 30 wpisów</span></div><div data-history role="status" class="mr-muted">Ładowanie historii…</div>',
       editable(s)?'<button class="mr-btn" type="button" data-info-edit>Edytuj notatki</button><button class="mr-btn mr-primary" type="button" data-info-move>Przenieś do innej listy</button>':'');
     if(!dialog)return;
@@ -251,8 +294,8 @@
       const revisions=snap.docs.map(d=>d.data()).filter(r=>own(STATUS,r.status));
       $(dialog,'[data-history]').innerHTML=revisions.length?'<div class="mr-timeline">'+revisions.map((r,i)=>{
         const previous=revisions[i+1];
-        const action=previous?(previous.status===r.status?'Edycja wpisu':STATUS[previous.status].label+' → '+STATUS[r.status].label):(revisions.length<30?'Utworzono wpis':'Zmiana');
-        return '<details class="mr-revision mr-'+r.status+'"><summary><span class="mr-timeline-dot" aria-hidden="true"></span><span><strong>'+esc(action)+'</strong><small>'+esc(r.updatedByName||'Moderator')+' · '+esc(timeLabel(r.updatedAt))+'</small></span>'+badge(r.status)+'</summary><div class="mr-revision-accounts"><p class="mr-muted">Nick wyświetlany: '+esc(r.nickname||'Nie podano')+'</p>'+accountsPanel(r)+'</div>'+reasons(r)+'</details>';
+        const action=previous?(previous.status===r.status?(categoryKey(previous.category)!==categoryKey(r.category)?'Zmiana kategorii':'Edycja wpisu'):STATUS[previous.status].label+' → '+STATUS[r.status].label):(revisions.length<30?'Utworzono wpis':'Zmiana');
+        return '<details class="mr-revision mr-'+r.status+'"><summary><span class="mr-timeline-dot" aria-hidden="true"></span><span><strong>'+esc(action)+'</strong><small>'+esc(r.updatedByName||'Moderator')+' · '+esc(timeLabel(r.updatedAt))+'</small></span>'+badge(r.status)+'</summary><div class="mr-revision-accounts"><p class="mr-muted">Nick wyświetlany: '+esc(r.nickname||'Nie podano')+'</p><div class="mr-history-category"><span class="mr-muted">Kategoria</span>'+categoryBadge(r,true)+'</div>'+accountsPanel(r)+'</div>'+reasons(r)+'</details>';
       }).join('')+'</div>':'Brak zapisanej historii.';
     }catch(e){if(authorized(s)&&s.detailVersion===version)$(dialog,'[data-history]').textContent=errText(e);}
   }
@@ -273,11 +316,16 @@
   function showForm(s,row,target) {
     if(!mayWrite(s,row,target)||!s.ready||s.saving)return;
     const draft=row?moveDraft(row,target):blank(target);
+    if(!row&&s.category?.startsWith('cat:'))draft.category=categories(s.rows).find(c=>c.value===s.category)?.label||'';
+    const initialCategory=categoryValue(draft.category);
     const changing=row&&row.status!==target;
     const fullAccess=editable(s);
     const section=(label,dateKey,reasonKey)=>'<div class="mr-form-section"><label>'+label+' · data <input name="'+dateKey+'" type="date" max="'+today()+'" value="'+esc(draft[dateKey])+'"></label><label>Powód '+(STATUS[target].reason===reasonKey?' <span class="mr-required">*</span>':'')+'<textarea name="'+reasonKey+'" maxlength="2000" rows="3" '+(STATUS[target].reason===reasonKey?'required':'')+' placeholder="'+(reasonKey==='observationReason'?'Np. długa nieobecność, utrata zaufania lub sytuacja do wyjaśnienia…':'Opisz decyzję i okoliczności…')+'">'+esc(draft[reasonKey])+'</textarea></label></div>';
     const dialog=dialogFrame(s,changing?'Przenieś osobę':row?'Edytuj wpis':'Dodaj osobę',changing?STATUS[row.status].label+' → '+STATUS[target].label:'Lista: '+STATUS[target].label,
       '<form data-form id="mr-record-form"><div class="mr-form-grid"><label>Nick wyświetlany <span class="mr-muted">(opcjonalnie)</span><input name="nickname" maxlength="80" autocomplete="off" value="'+esc(draft.nickname)+'" placeholder="Automatycznie z podanego konta"></label><label>Miejsce decyzji<select name="platform">'+Object.entries(PLATFORM).map(([id,label])=>'<option value="'+id+'" '+(draft.platform===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>'+
+      '<div class="mr-category-editor"><label>Kategoria <span class="mr-muted">(opcjonalnie)</span><select data-category-choice aria-describedby="mr-category-help"><option value="'+NO_CATEGORY+'">Bez kategorii</option>'+categoryOptions(s.rows)+'<option value="'+NEW_CATEGORY+'">＋ Utwórz nową kategorię</option></select></label>'+
+      '<label data-category-new hidden>Nazwa nowej kategorii<input name="newCategory" maxlength="'+MAX_CATEGORY+'" autocomplete="off" placeholder="np. Brak aktywności"></label>'+
+      '<p id="mr-category-help" class="mr-muted">Wybierz istniejącą kategorię lub utwórz nową. Będzie dostępna przy kolejnych wpisach.</p></div>'+
       '<section class="mr-accounts-editor"><h4>Powiązane konta</h4><div class="mr-form-grid"><label class="mr-twitch">Nick Twitch<input name="twitchNick" maxlength="80" autocomplete="off" value="'+esc(draft.twitchNick)+'" placeholder="Nazwa użytkownika Twitch"></label><label class="mr-discord">Nick Discord<input name="discordNick" maxlength="80" autocomplete="off" value="'+esc(draft.discordNick)+'" placeholder="Nazwa użytkownika Discord"></label></div>'+
       '<div class="mr-other-head"><strong>Inne konta</strong><button class="mr-btn" data-add-other type="button">＋ Dodaj konto</button></div><div class="mr-other-list" data-other-list>'+draft.otherAccounts.map(otherAccountRow).join('')+'</div>'+
       '<p class="mr-muted mr-date-tip">Podaj przynajmniej jeden nick. Pozostałe pola możesz zostawić puste. Zapisuj tylko wiarygodnie powiązane konta.</p></section>'+
@@ -291,6 +339,26 @@
     if(!dialog)return;
     $(dialog,'[data-cancel]').onclick=()=>{if(!s.saving)closeDialog(s);};
     const form=$(dialog,'[data-form]');
+    const categoryChoice=$(form,'[data-category-choice]'),categoryNew=$(form,'[data-category-new]'),categoryInput=form.elements.newCategory;
+    categoryChoice.value=initialCategory;
+    if(!categoryChoice.value&&draft.category){categoryChoice.value=NEW_CATEGORY;categoryInput.value=categoryText(draft.category);}
+    const syncCategoryEditor=(focus=false)=>{
+      const creating=categoryChoice.value===NEW_CATEGORY;
+      categoryNew.hidden=!creating;categoryInput.required=creating;categoryInput.disabled=!creating||s.saving;
+      if(creating&&focus)categoryInput.focus();
+    };
+    categoryChoice.onchange=()=>syncCategoryEditor(true);
+    syncCategoryEditor();
+    function selectedCategory(){
+      if(categoryChoice.value===NEW_CATEGORY){
+        const label=categoryText(categoryInput.value);
+        if(!label)throw Error('Wpisz nazwę nowej kategorii lub wybierz „Bez kategorii”.');
+        return canonicalCategory(s.rows,label);
+      }
+      if(categoryChoice.value===NO_CATEGORY)return '';
+      // Keep the selected text if the last matching entry changed while the form was open.
+      return canonicalCategory(s.rows,categoryChoice.selectedOptions[0]?.textContent||'');
+    }
     const otherList=$(form,'[data-other-list]'),addOther=$(form,'[data-add-other]');
     const syncOther=()=>{addOther.disabled=otherList.querySelectorAll('[data-other-row]').length>=MAX_OTHER_ACCOUNTS||s.saving;};
     addOther.onclick=()=>{
@@ -323,7 +391,7 @@
       const message=$(dialog,'[data-message]');
       const data=Object.fromEntries(FIELDS.map(k=>[k,k==='status'?selectedStatus:String(form.elements[k]?.value||'').trim()]));
       data.otherAccounts=Array.from(otherList.querySelectorAll('[data-other-row]'),el=>({platform:$(el,'[data-other-platform]').value.trim(),nickname:$(el,'[data-other-nick]').value.trim()})).filter(a=>a.platform||a.nickname);
-      try{validate(data);checkWrite(s,row,data);}catch(error){message.textContent=error.message;return;}
+      try{data.category=selectedCategory();validate(data);checkWrite(s,row,data);}catch(error){message.textContent=error.message;return;}
       if(s.rows.some(r=>r.id!==row?.id&&duplicateAccount(r,data))){
         message.textContent='Jedno z tych kont występuje już w rejestrze. '+(editable(s)?'Wyszukaj istniejący wpis i edytuj go lub przenieś.':'Wyszukaj istniejący wpis lub poproś osobę z uprawnieniem do zarządzania rejestrem o zmianę.');return;
       }
@@ -334,11 +402,12 @@
         await save(s,row,data);
         if(!authorized(s))return;
         s.status=data.status;s.search='';s.platform='';s.page=1;
+        if(s.category&&!matchesCategory(data,s.category))s.category='';
         $(s.root,'[data-search]').value='';$(s.root,'[data-platform]').value='';
         closeDialog(s);renderList(s);
         const sync=$(s.root,'[data-sync]');if(sync)sync.textContent='Zapisano pomyślnie';
       } catch(error){if(authorized(s)&&dialog.open)message.textContent=errText(error);}
-      finally{s.saving=false;if(dialog.open){dialog.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=false);syncOther();}}
+      finally{s.saving=false;if(dialog.open){dialog.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=false);syncOther();syncCategoryEditor();}}
     };
   }
   async function save(s,row,data) {
@@ -359,7 +428,7 @@
   }
   async function mount(root) {
     unmount();
-    const s={root,stopped:false,unsubs:[],rows:[],ready:false,status:'banned',search:'',platform:'',sort:'recent',page:1,detailVersion:0,saving:false,access:{read:false,write:false}};
+    const s={root,stopped:false,unsubs:[],rows:[],ready:false,status:'banned',search:'',platform:'',category:'',sort:'recent',page:1,detailVersion:0,saving:false,access:{read:false,write:false}};
     active=s;
     if(!currentAccess().read||isPreview()){
       root.innerHTML='<div class="mr-empty"><strong>'+(isPreview()?'Podgląd uprawnień':'Brak dostępu')+'</strong><p>'+(isPreview()?'Prawdziwe dane rejestru nie są wyświetlane w trybie symulacji konta.':'Rejestr wymaga osobnego uprawnienia w zarządzaniu kontami.')+'</p></div>';return;
@@ -401,3 +470,4 @@
   window.addEventListener('matt-auth-change',unmount);
   window.MattModerationRegister={mount,unmount};
 })();
+
