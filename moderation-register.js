@@ -11,6 +11,9 @@
   };
   const PLATFORM = {twitch:'Twitch',discord:'Discord',both:'Twitch i Discord',community:'Społeczność / inne'};
   const MAX_OTHER_ACCOUNTS = 6, MAX_CATEGORY = 80;
+  const EVIDENCE_URL='https://matt-world-evidence.mateuszchrusciel95.workers.dev';
+  const MAX_EVIDENCE=10, MAX_EVIDENCE_BYTES=20*1024*1024;
+  const decisionOrder=status=>[status,...Object.keys(STATUS).filter(key=>key!==status)];
   const NO_CATEGORY = 'none', NEW_CATEGORY = 'new';
   // Categories are derived from the already loaded, authorized register rows.
   // No additional Firestore document, listener or query is needed.
@@ -207,6 +210,7 @@
   }
   function closeDialog(s) {
     s.detailVersion++;
+    s.evidenceAbort?.abort();s.evidenceAbort=null;
     const dialog=$(s.root,'.mr-dialog');
     if(dialog?.open)dialog.close();
     if(dialog)dialog.innerHTML='';
@@ -332,6 +336,7 @@
     const dialog=$(s.root,'.mr-dialog');
     if(!dialog||!authorized(s))return null;
     setFilterMenu(s,false);
+    s.evidenceAbort?.abort();s.evidenceAbort=null;
     s.detailVersion++;
     dialog.innerHTML='<div class="mr-dialog-head"><div><h3>'+esc(title)+'</h3>'+(subtitle?'<p>'+esc(subtitle)+'</p>':'')+'</div><button class="mr-icon-btn" type="button" data-close aria-label="Zamknij">×</button></div><div class="mr-dialog-body">'+body+'</div>'+
       (footer?'<div class="mr-dialog-foot">'+footer+'</div>':'');
@@ -360,15 +365,159 @@
       section('Powód bana',row.bannedOn,row.banReason)+section('Powód wpisania na listę niemile widzianych',row.unwelcomeOn,row.unwelcomeReason)+section('Powód odblokowania',row.unbannedOn,row.unbanReason)+
       '<div class="mr-detail-card"><div><strong>Notatki wewnętrzne</strong></div><p>'+noteText(row.notes)+'</p></div></div>';
   }
-  async function showInfo(s,row) {
+  function fileSize(bytes) {
+    return bytes>=1024*1024?(bytes/(1024*1024)).toLocaleString('pl',{maximumFractionDigits:1})+' MB':Math.max(1,Math.ceil(bytes/1024))+' KB';
+  }
+  function evidenceSelection(queue,files,capacity=MAX_EVIDENCE) {
+    const errors=[];
+    for(const file of files){
+      if(queue.length>=capacity){errors.push('Limit: '+capacity+' dostępnych miejsc na pliki.');break;}
+      if(!file.size||file.size>MAX_EVIDENCE_BYTES){errors.push(file.name+': plik musi mieć od 1 B do 20 MB.');continue;}
+      if(queue.some(item=>item.file.name===file.name&&item.file.size===file.size&&item.file.lastModified===file.lastModified)){errors.push(file.name+': już wybrano ten plik.');continue;}
+      queue.push({id:crypto.randomUUID(),file});
+    }
+    return errors.join(' ');
+  }
+  function queueMarkup(queue) {
+    return queue.map((item,i)=>'<div class="mr-evidence-row"><span class="mr-file-icon" aria-hidden="true">▤</span><div class="mr-file-name"><strong>'+esc(item.file.name)+'</strong><small>'+fileSize(item.file.size)+' · do wysłania</small></div><button class="mr-icon-btn" data-pending-remove="'+i+'" type="button" aria-label="Usuń wybrany plik" title="Usuń wybrany plik">×</button></div>').join('');
+  }
+  function evidenceFileInput() {
+    return '<label class="mr-file-picker">＋ Wybierz pliki<input type="file" multiple data-evidence-input aria-label="Wybierz załączniki"></label>';
+  }
+  function evidenceFormMarkup(existing=false) {
+    return '<section class="mr-evidence" data-evidence-form><div class="mr-evidence-head"><div><h4>Dowody i załączniki</h4><p>Do 10 plików na osobę, maksymalnie 20 MB każdy. Pliki trafią do prywatnego rejestru po zapisaniu decyzji. '+(existing?'Wolne miejsca zostaną sprawdzone przy wysyłaniu; zapisane pliki znajdziesz pod ikoną „i”.':'')+'</p></div><span class="mr-evidence-count" data-queued-count>0 / 10</span></div>'+evidenceFileInput()+'<div class="mr-evidence-list" data-pending-list></div><p class="mr-evidence-message" data-pending-message role="status"></p></section>';
+  }
+  function wireEvidenceForm(form) {
+    const root=$(form,'[data-evidence-form]'),input=$(root,'[data-evidence-input]'),list=$(root,'[data-pending-list]'),message=$(root,'[data-pending-message]');
+    const queue=[];
+    function render(){
+      $(root,'[data-queued-count]').textContent=queue.length+' / '+MAX_EVIDENCE;
+      list.innerHTML=queueMarkup(queue);
+      input.disabled=queue.length>=MAX_EVIDENCE;
+    }
+    input.onchange=()=>{message.textContent=evidenceSelection(queue,Array.from(input.files||[]));input.value='';render();};
+    list.onclick=e=>{const btn=e.target.closest('[data-pending-remove]');if(!btn)return;queue.splice(Number(btn.dataset.pendingRemove),1);message.textContent='';render();};
+    return {queue,render};
+  }
+  function evidenceInfoMarkup() {
+    return '<section class="mr-evidence" data-evidence-info><div class="mr-evidence-head"><div><h4>Dowody i załączniki</h4><p>Prywatne pliki powiązane z tą osobą, niezależnie od aktualnej listy.</p></div><span class="mr-evidence-count" data-evidence-count>— / 10</span></div><div class="mr-evidence-list" data-saved-files></div><div data-evidence-actions hidden>'+evidenceFileInput()+'<div class="mr-evidence-list" data-pending-list></div><button class="mr-btn mr-primary mr-evidence-send" type="button" data-send-evidence hidden>Wyślij dowody</button></div><p class="mr-evidence-message" role="status" data-evidence-message>Ładowanie załączników…</p><button class="mr-btn" type="button" data-evidence-retry hidden>Odśwież załączniki</button></section>';
+  }
+  async function evidenceRequest(s,id,signal,options={}) {
+    if(!authorized(s)||signal.aborted)throw Error('Sesja lub dostęp wygasły.');
+    const token=await s.auth.currentUser.getIdToken();
+    if(!authorized(s)||signal.aborted)throw Error('Sesja lub dostęp wygasły.');
+    const url=EVIDENCE_URL+'/v1/records/'+encodeURIComponent(id)+(options.path||'');
+    const response=await fetch(url,{method:options.method||'GET',cache:'no-store',signal,headers:{Authorization:'Bearer '+token,...options.headers},...(options.body?{body:options.body}:{})});
+    if(!response.ok){
+      const body=await response.json().catch(()=>({}));
+      throw Error(body.error||'Nie udało się połączyć z prywatnym magazynem dowodów.');
+    }
+    return options.download?await response.blob():await response.json();
+  }
+  function wireEvidenceInfo(s,row,dialog,pending=[]) {
+    const controller=new AbortController();s.evidenceAbort=controller;
+    const signal=controller.signal,version=s.detailVersion,root=$(dialog,'[data-evidence-info]');
+    const list=$(root,'[data-saved-files]'),actions=$(root,'[data-evidence-actions]'),input=$(root,'[data-evidence-input]'),pendingList=$(root,'[data-pending-list]'),send=$(root,'[data-send-evidence]'),message=$(root,'[data-evidence-message]'),retry=$(root,'[data-evidence-retry]');
+    const queue=[...pending];let files=[],canUpload=false,canDelete=false,loaded=false,busy=false;
+    const liveInfo=()=>authorized(s)&&!signal.aborted&&dialog.open&&s.detailVersion===version;
+    const slotPath=file=>'/'+Number(file.slot)+'/'+encodeURIComponent(file.id);
+    function render(){
+      if(!liveInfo())return;
+      $(root,'[data-evidence-count]').textContent=(loaded?files.length:'—')+' / '+MAX_EVIDENCE;
+      list.innerHTML=files.length?files.map(file=>'<div class="mr-evidence-row"><span class="mr-file-icon" aria-hidden="true">▤</span><div class="mr-file-name"><strong>'+esc(file.name)+'</strong><small>'+fileSize(file.size)+' · '+esc(file.uploadedAt?new Date(file.uploadedAt).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw'}):'')+'</small></div><button class="mr-btn" type="button" data-download-file="'+file.slot+'" title="Pobierz plik" '+(busy?'disabled':'')+'>Pobierz</button>'+(canDelete?'<button class="mr-icon-btn" type="button" data-delete-file="'+file.slot+'" aria-label="Usuń dowód" title="Usuń dowód" '+(busy?'disabled':'')+'>×</button>':'')+'</div>').join(''):(loaded?'<p class="mr-muted">Nie dodano jeszcze dowodów.</p>':'');
+      actions.hidden=!(canUpload||queue.length);
+      pendingList.innerHTML=queueMarkup(queue);
+      pendingList.querySelectorAll('button').forEach(btn=>btn.disabled=busy);
+      input.disabled=busy||!loaded||!canUpload||files.length+queue.length>=MAX_EVIDENCE;
+      send.hidden=!queue.length;
+      send.disabled=busy||!loaded||!canUpload||files.length>=MAX_EVIDENCE;
+      retry.disabled=busy;
+      retry.hidden=busy;
+    }
+    async function refresh(){
+      if(!liveInfo())return false;
+      busy=true;render();message.textContent='Ładowanie załączników…';
+      try{
+        const result=await evidenceRequest(s,row.id,signal);
+        if(!liveInfo())return false;
+        files=Array.isArray(result.files)?result.files:[];
+        loaded=true;canUpload=result.canUpload===true;canDelete=result.canDelete===true;
+        // An upload whose response was lost is identified by its stable request ID.
+        for(let i=queue.length-1;i>=0;i--)if(files.some(f=>f.id===queue[i].id))queue.splice(i,1);
+        message.textContent=queue.length&&!canUpload?'Brak uprawnienia do dodania plików do tego wpisu.':'';
+        return true;
+      }catch(e){
+        if(liveInfo()){
+          // No stale filenames or access state after a failed authorization.
+          loaded=false;files=[];canUpload=false;canDelete=false;
+          message.textContent='Nie można wczytać dowodów. '+e.message+' Wpis w rejestrze pozostaje zapisany.';
+        }
+        return false;
+      }finally{busy=false;render();}
+    }
+    async function uploadQueue(){
+      if(!liveInfo()||busy||!loaded||!canUpload||!queue.length)return;
+      busy=true;render();
+      let problem='';
+      try{
+        while(queue.length&&files.length<MAX_EVIDENCE&&liveInfo()){
+          const item=queue[0];
+          message.textContent='Wysyłanie: '+item.file.name+' ('+(files.length+1)+'/'+MAX_EVIDENCE+')…';
+          const result=await evidenceRequest(s,row.id,signal,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Matt-Filename':encodeURIComponent(item.file.name),'X-Matt-Upload-Id':item.id},body:item.file});
+          if(!liveInfo())return;
+          if(!files.some(f=>f.id===result.file.id))files.push(result.file);
+          queue.shift();render();
+        }
+        if(queue.length)problem='Osiągnięto limit 10 plików. Usuń niepotrzebny dowód lub usuń plik z kolejki.';
+      }catch(e){if(liveInfo())problem=e.message+' Pozostałe pliki można wysłać ponownie.';}
+      finally{
+        if(liveInfo()){
+          busy=false;render();
+          message.textContent=problem||'Dowody zapisane.';
+        }
+      }
+    }
+    input.onchange=()=>{if(busy)return;message.textContent=evidenceSelection(queue,Array.from(input.files||[]),Math.max(0,MAX_EVIDENCE-files.length));input.value='';render();};
+    pendingList.onclick=e=>{const btn=e.target.closest('[data-pending-remove]');if(!btn||busy)return;queue.splice(Number(btn.dataset.pendingRemove),1);message.textContent='';render();};
+    send.onclick=uploadQueue;retry.onclick=refresh;
+    list.onclick=async e=>{
+      const download=e.target.closest('[data-download-file]'),remove=e.target.closest('[data-delete-file]');
+      if(busy||(!download&&!remove))return;
+      const file=files.find(f=>f.slot===Number(download?download.dataset.downloadFile:remove.dataset.deleteFile));
+      if(!file)return;
+      if(remove&&(!canDelete||!confirm('Trwale usunąć dowód „'+file.name+'”? Pliku nie da się przywrócić.')))return;
+      busy=true;render();
+      try{
+        if(download){
+          message.textContent='Pobieranie pliku…';
+          const blob=await evidenceRequest(s,row.id,signal,{path:slotPath(file),download:true});
+          if(!liveInfo())return;
+          const link=document.createElement('a'),url=URL.createObjectURL(blob);
+          link.href=url;link.download=file.name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+          message.textContent='Plik pobrany. Otwieraj wyłącznie zaufane załączniki.';
+        }else{
+          await evidenceRequest(s,row.id,signal,{method:'DELETE',path:slotPath(file)});
+          if(!liveInfo())return;
+          files=files.filter(f=>f.id!==file.id);message.textContent='Dowód usunięty.';
+        }
+      }catch(e){if(liveInfo())message.textContent=e.message;}
+      finally{busy=false;render();}
+    };
+    (async()=>{if(await refresh()&&queue.length&&canUpload)await uploadQueue();})();
+  }
+  async function showInfo(s,row,pending=[]) {
     const dialog=dialogFrame(s,row.nickname,'Informacje o osobie',
-      '<div class="mr-info-top">'+badge(row.status)+categoryBadge(row,true)+'<span>'+esc(PLATFORM[row.platform]||'Inne')+'</span><span class="mr-muted">Zmieniono: '+esc(timeLabel(row.updatedAt))+'</span></div>'+accountsPanel(row)+reasons(row)+
-      '<div class="mr-history-head"><h4>Historia decyzji i edycji</h4><span class="mr-muted">Ostatnie 30 wpisów</span></div><div data-history role="status" class="mr-muted">Ładowanie historii…</div>',
+      '<div class="mr-info-top">'+badge(row.status)+categoryBadge(row,true)+'<span>'+esc(PLATFORM[row.platform]||'Inne')+'</span><span class="mr-muted">Zmieniono: '+esc(timeLabel(row.updatedAt))+'</span></div>'+accountsPanel(row)+reasons(row)+evidenceInfoMarkup()+
+      '<div class="mr-history-head"><h4>Historia decyzji i edycji</h4><span class="mr-muted">Ostatnie 30 wpisów</span></div><div data-history role="status" class="mr-muted">'+(pending.length?'<button class="mr-btn" type="button" data-load-history>Wczytaj historię</button>':'Ładowanie historii…')+'</div>',
       editable(s)?'<button class="mr-btn" type="button" data-info-edit>Edytuj notatki</button><button class="mr-btn mr-primary" type="button" data-info-move>Przenieś do innej listy</button>':'');
     if(!dialog)return;
     $(dialog,'[data-info-edit]')?.addEventListener('click',()=>showForm(s,row,row.status));
     $(dialog,'[data-info-move]')?.addEventListener('click',()=>showMove(s,row));
     const version=s.detailVersion;
+    wireEvidenceInfo(s,row,dialog,pending);
+    // Opening details automatically after a save must not cause another 30 history
+    // reads unless the moderator actually asks to see them.
+    const loadHistory=async()=>{
     try {
       const {f,db}=s;
       const snap=await f.getDocsFromServer(f.query(f.collection(db,COLLECTION,row.id,'history'),f.orderBy('updatedAt','desc'),f.limit(30)));
@@ -380,6 +529,10 @@
         return '<details class="mr-revision mr-'+r.status+'"><summary><span class="mr-timeline-dot" aria-hidden="true"></span><span><strong>'+esc(action)+'</strong><small>'+esc(r.updatedByName||'Moderator')+' · '+esc(timeLabel(r.updatedAt))+'</small></span>'+badge(r.status)+'</summary><div class="mr-revision-accounts"><p class="mr-muted">Nick wyświetlany: '+esc(r.nickname||'Nie podano')+'</p><div class="mr-history-category"><span class="mr-muted">Kategoria</span>'+categoryBadge(r,true)+'</div>'+accountsPanel(r)+'</div>'+reasons(r)+'</details>';
       }).join('')+'</div>':'Brak zapisanej historii.';
     }catch(e){if(authorized(s)&&s.detailVersion===version)$(dialog,'[data-history]').textContent=errText(e);}
+    };
+    const historyButton=$(dialog,'[data-load-history]');
+    if(historyButton){historyButton.onclick=()=>{$(dialog,'[data-history]').textContent='Ładowanie historii…';loadHistory();};}
+    else await loadHistory();
   }
   function showMove(s,row) {
     if(!editable(s))return;
@@ -395,6 +548,14 @@
       '<label>Nick / nazwa konta<input data-other-nick maxlength="80" autocomplete="off" placeholder="Nick" value="'+esc(a.nickname)+'"></label>'+
       '<button class="mr-icon-btn mr-other-remove" data-remove-other type="button" aria-label="Usuń dodatkowe konto" title="Usuń konto">×</button></div>';
   }
+  function reorderDecisionSections(form,next) {
+    const current=$(form,'[data-current-decision]'),older=$(form,'[data-old-decisions]');
+    const incoming=$(form,'[data-decision-section="'+next+'"]'),outgoing=$(current,'.mr-form-section');
+    if(!current||!older||!incoming||!outgoing||incoming===outgoing)return;
+    outgoing.classList.remove('mr-form-current');$(outgoing,'.mr-current-label').hidden=true;
+    older.prepend(outgoing);incoming.classList.add('mr-form-current');$(incoming,'.mr-current-label').hidden=false;
+    current.append(incoming);
+  }
   function showForm(s,row,target) {
     if(!mayWrite(s,row,target)||!s.ready||s.saving)return;
     const draft=row?moveDraft(row,target):blank(target);
@@ -402,25 +563,30 @@
     const initialCategory=categoryValue(draft.category);
     const changing=row&&row.status!==target;
     const fullAccess=editable(s);
-    const section=(label,dateKey,reasonKey)=>'<div class="mr-form-section"><label>'+label+' · data <input name="'+dateKey+'" type="date" max="'+today()+'" value="'+esc(draft[dateKey])+'"></label><label>Powód '+(STATUS[target].reason===reasonKey?' <span class="mr-required">*</span>':'')+'<textarea name="'+reasonKey+'" maxlength="2000" rows="3" '+(STATUS[target].reason===reasonKey?'required':'')+' placeholder="'+(reasonKey==='observationReason'?'Np. długa nieobecność, utrata zaufania lub sytuacja do wyjaśnienia…':'Opisz decyzję i okoliczności…')+'">'+esc(draft[reasonKey])+'</textarea></label></div>';
+    const section=status=>{
+      const meta=STATUS[status],dateKey=meta.date,reasonKey=meta.reason,label=status==='observation'?'Obserwacja':status==='banned'?'Ban':meta.label;
+      return '<div class="mr-form-section mr-'+status+(status===target?' mr-form-current':'')+'" data-decision-section="'+status+'"><h4><span class="mr-decision-dot" aria-hidden="true">'+meta.mark+'</span>'+esc(label)+'<span class="mr-current-label" '+(status===target?'':'hidden')+'>Bieżąca decyzja</span></h4><label>Data<input name="'+dateKey+'" type="date" max="'+today()+'" value="'+esc(draft[dateKey])+'"></label><label>Powód '+(status===target?' <span class="mr-required">*</span>':'')+'<textarea name="'+reasonKey+'" maxlength="2000" rows="3" '+(status===target?'required':'')+' placeholder="'+(status==='observation'?'Np. długa nieobecność, utrata zaufania lub sytuacja do wyjaśnienia…':'Opisz decyzję i okoliczności…')+'">'+esc(draft[reasonKey])+'</textarea></label></div>';
+    };
     const dialog=dialogFrame(s,changing?'Przenieś osobę':row?'Edytuj wpis':'Dodaj osobę',changing?STATUS[row.status].label+' → '+STATUS[target].label:'Lista: '+STATUS[target].label,
-      '<form data-form id="mr-record-form"><div class="mr-form-grid"><label>Nick wyświetlany <span class="mr-muted">(opcjonalnie)</span><input name="nickname" maxlength="80" autocomplete="off" value="'+esc(draft.nickname)+'" placeholder="Automatycznie z podanego konta"></label><label>Miejsce decyzji<select name="platform">'+Object.entries(PLATFORM).map(([id,label])=>'<option value="'+id+'" '+(draft.platform===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>'+
+      '<form data-form id="mr-record-form">'+
       (!row&&fullAccess?'<label>Lista<select data-new-status>'+Object.entries(STATUS).map(([id,m])=>'<option value="'+id+'" '+(target===id?'selected':'')+'>'+m.label+'</option>').join('')+'</select></label>':'')+
+      '<div data-current-decision>'+section(target)+'</div><p class="mr-muted mr-date-tip">Jeśli dokładna data jest nieznana, pozostaw pole puste.</p>'+
+      '<div class="mr-form-grid"><label>Nick wyświetlany <span class="mr-muted">(opcjonalnie)</span><input name="nickname" maxlength="80" autocomplete="off" value="'+esc(draft.nickname)+'" placeholder="Automatycznie z podanego konta"></label><label>Miejsce decyzji<select name="platform">'+Object.entries(PLATFORM).map(([id,label])=>'<option value="'+id+'" '+(draft.platform===id?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>'+
       '<div class="mr-category-editor mr-'+target+'" data-category-editor><label>Kategoria <span class="mr-muted">(opcjonalnie)</span><select data-category-choice aria-describedby="mr-category-help">'+categoryOptions(s.rows,target)+'</select></label>'+
       '<label data-category-new hidden>Nazwa nowej kategorii<input name="newCategory" maxlength="'+MAX_CATEGORY+'" autocomplete="off" placeholder="np. Brak aktywności"></label>'+
       '<p id="mr-category-help" class="mr-muted">Kategorie listy: <strong data-category-list>'+STATUS[target].label+'</strong>. '+(changing?'Poprzednia kategoria pozostanie w historii. Wybierz kategorię na liście docelowej lub utwórz nową.':'Wybierz istniejącą kategorię lub utwórz nową tylko dla tej listy.')+'</p></div>'+
       '<section class="mr-accounts-editor"><h4>Powiązane konta</h4><div class="mr-form-grid"><label class="mr-twitch">Nick Twitch<input name="twitchNick" maxlength="80" autocomplete="off" value="'+esc(draft.twitchNick)+'" placeholder="Nazwa użytkownika Twitch"></label><label class="mr-discord">Nick Discord<input name="discordNick" maxlength="80" autocomplete="off" value="'+esc(draft.discordNick)+'" placeholder="Nazwa użytkownika Discord"></label></div>'+
       '<div class="mr-other-head"><strong>Inne konta</strong><button class="mr-btn" data-add-other type="button">＋ Dodaj konto</button></div><div class="mr-other-list" data-other-list>'+draft.otherAccounts.map(otherAccountRow).join('')+'</div>'+
       '<p class="mr-muted mr-date-tip">Podaj przynajmniej jeden nick. Pozostałe pola możesz zostawić puste. Zapisuj tylko wiarygodnie powiązane konta.</p></section>'+
-      '<p class="mr-muted mr-date-tip">Jeśli dokładna data jest nieznana, pozostaw pole puste.</p>'+
-      section('Obserwacja','observedOn','observationReason')+
-      (fullAccess?section('Ban','bannedOn','banReason')+section('Niemile widziani','unwelcomeOn','unwelcomeReason')+section('Odblokowanie','unbannedOn','unbanReason'):'')+
+      evidenceFormMarkup(Boolean(row))+
+      (fullAccess?'<details class="mr-other-decisions" data-other-decisions><summary>Pozostałe decyzje i daty</summary><div data-old-decisions>'+decisionOrder(target).slice(1).map(section).join('')+'</div></details>':'')+
       '<label>Notatki wewnętrzne<textarea name="notes" rows="4" maxlength="2000" placeholder="Dodatkowe ustalenia moderacji…">'+esc(draft.notes)+'</textarea></label>'+
       '<p class="mr-form-message" data-message role="alert"></p></form>',
       '<button class="mr-btn" type="button" data-cancel>Anuluj</button><button class="mr-btn mr-primary" type="submit" form="mr-record-form" data-submit>'+(changing?'Zapisz i przenieś':row?'Zapisz zmiany':'Dodaj do rejestru')+'</button>');
     if(!dialog)return;
     $(dialog,'[data-cancel]').onclick=()=>{if(!s.saving)closeDialog(s);};
     const form=$(dialog,'[data-form]');
+    const evidenceDraft=wireEvidenceForm(form);
     let selectedStatus=target;
     const categoryChoice=$(form,'[data-category-choice]'),categoryNew=$(form,'[data-category-new]'),categoryInput=form.elements.newCategory;
     categoryChoice.value=initialCategory;
@@ -466,6 +632,8 @@
       if(form.elements[prev.date].value===today()&&!form.elements[prev.reason].value)form.elements[prev.date].value='';
       if(!form.elements[nextMeta.date].value)form.elements[nextMeta.date].value=today();
       selectedStatus=next;
+      // Move the existing DOM nodes rather than rebuilding the form: keep typed notes.
+      reorderDecisionSections(form,next);
       // Changing status never carries or creates a category on another list.
       const editor=$(form,'[data-category-editor]');
       editor.className='mr-category-editor mr-'+next;
@@ -487,15 +655,21 @@
       dialog.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=true);
       message.textContent='Zapisywanie…';
       try {
-        await save(s,row,data);
+        const savedId=await save(s,row,data);
         if(!authorized(s))return;
         resetCategoryForStatus(s,data.status);s.search='';s.platform='';s.page=1;
         if(s.category&&!matchesCategory(data,s.category))s.category='';
         $(s.root,'[data-search]').value='';$(s.root,'[data-platform]').value='';
         closeDialog(s);renderList(s);
         const sync=$(s.root,'[data-sync]');if(sync)sync.textContent='Zapisano pomyślnie';
+        if(evidenceDraft.queue.length){
+          // The person is saved exactly once. If R2 upload fails, keep the pending
+          // file queue in the details panel so it can be retried without duplicate records.
+          const saved={...s.rows.find(r=>r.id===savedId),...data,id:savedId};
+          showInfo(s,saved,evidenceDraft.queue);
+        }
       } catch(error){if(authorized(s)&&dialog.open)message.textContent=errText(error);}
-      finally{s.saving=false;if(dialog.open){dialog.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=false);syncOther();syncCategoryEditor();}}
+      finally{s.saving=false;if(dialog.open&&form.isConnected){dialog.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=false);syncOther();syncCategoryEditor();evidenceDraft.render();}}
     };
   }
   async function save(s,row,data) {
@@ -513,6 +687,7 @@
         updatedAt:f.serverTimestamp(),updatedBy:uid,updatedByName:String(s.profile?.username ?? (uid===OWNER?'Właściciel':'')).slice(0,120)};
       tx.set(ref,next);tx.set(revision,next);
     });
+    return ref.id;
   }
   async function mount(root) {
     unmount();
