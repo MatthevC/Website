@@ -35,3 +35,16 @@
 .mt button.mt-sort-head:focus-visible,.mt button.mt-filter-square:focus-visible{outline:2px solid #ff9eaa;outline-offset:3px}
 .mt .mt-value{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}
 @media(max-width:600px){.mt .mt-filter-grid{grid-template-columns:1fr}.mt .mt-filter-panel{padding:12px}}
+
+/* MATT TRACKER v7: fit all metrics and status labels inside their cards. */
+.mt .mt-card{min-width:0;box-sizing:border-box;align-items:center}
+.mt .mt-card>div,.mt .mt-card-content{flex:1;min-width:0;max-width:100%}
+.mt .mt-card strong{max-width:100%;font-size:clamp(17px,1.65vw,24px);line-height:1.15;overflow-wrap:anywhere;white-space:normal;font-variant-numeric:tabular-nums}
+.mt .mt-card small{max-width:100%;overflow-wrap:anywhere;line-height:1.35}
+.mt .mt-card .mt-card-note{color:#a5a6af;font-size:10px;margin-top:5px}
+.mt .mt-source-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin:12px 0}
+.mt .mt-source-grid>div{background:#16171c;padding:10px 12px;border:1px solid #34353d;border-radius:8px;min-width:0}
+.mt .mt-source-grid small{display:block;color:#a6a7b0;font-size:12px;overflow-wrap:anywhere}
+.mt .mt-support-warning{color:#f4c572}
+.mt .mt-support-version{font-size:11px;color:#a6a7b0}
+@media(max-width:650px){.mt .mt-card strong{font-size:19px}}

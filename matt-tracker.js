@@ -34,7 +34,7 @@
   async function load({quiet=false}={}){
     if(!root||busy)return;
     const generation=scope;busy=true;
-    try{const x=await api('/panel');if(generation!==scope||!root)return;const completed=!!syncWatchId&&x.syncedRequest===syncWatchId;state=x;lastBadge=Date.now();setAlerts(x.alerts?.length||0);paint();watchSync();if(completed)feedback('Synchronizacja zakończona. Raport jest aktualny.');}
+    try{const x=await api('/panel');if(generation!==scope||!root)return;const completed=!!syncWatchId&&x.syncedRequest===syncWatchId;state=x;lastBadge=Date.now();setAlerts(x.alerts?.length||0);paint();watchSync();if(completed)syncFeedback();}
     catch(e){if(generation!==scope||!root)return;if(!state)root.innerHTML='<div class="mt-empty"><strong>Nie udało się otworzyć MATT TRACKER.</strong><p>'+esc(e.message)+'</p><button data-tr-action="refresh">Spróbuj ponownie</button></div>';else {updateSyncStatus();if(!quiet)feedback(e.message,true);}if(!state)root.querySelector('[data-tr-action]')?.addEventListener('click',()=>load());}
     finally{if(generation===scope)busy=false;}
   }
@@ -82,7 +82,7 @@
         const full=await api('/panel');
         if(generation!==scope||!root)return;state=full;
         setAlerts(state.alerts?.length||0);lastBadge=Date.now();paint();
-        if(state.syncedRequest===target)feedback('Synchronizacja zakończona. Raport jest aktualny.');
+        if(state.syncedRequest===target)syncFeedback();
       }else{
         state={...state,...x,report:state.report};
         updateSyncStatus();
@@ -199,9 +199,40 @@
       (!fOK?'<p>Followage: '+(r.followageStatus==='permission'?'Wymagana zgoda Twitch na odczyt obserwujących.':'Brak aktualnego odczytu z Twitcha.')+'</p>':'')+
       '<p>Watchtime łącznie pochodzi ze Streamer.bota i nie zależy od wybranego okresu. Tracker pokazuje osobno szacowany czas na czacie. Followage dotyczy aktualnego obserwowania. Ostatnie wykrycie obejmuje również konta na czacie bez wiadomości; nie dowodzi oglądania obrazu. Daty obecności i wiadomości są dostępne od uruchomienia Trackera.</p></details>';
   }
+  const supportReasons={auth:'Wymagana ponowna autoryzacja Twitch',format:'Nieprawidłowa odpowiedź Twitch API',pagination:'Niepełna lista z Twitcha',limit:'Limit lokalnego raportu',http400:'Twitch odrzucił zapytanie (HTTP 400)',http401:'Brak autoryzacji lub zgody Twitch (HTTP 401)',http403:'Brak dostępu Twitch (HTTP 403)',http404:'Nie znaleziono źródła (HTTP 404)',http429:'Limit zapytań Twitch (HTTP 429)',http5xx:'Chwilowy błąd serwera Twitch',http:'Błąd HTTP Twitch',network:'Błąd połączenia z Twitch',database:'Błąd lokalnej bazy',internal:'Błąd kolektora'};
+  function sourceState(r,kind){
+    const sub=kind==='subs',status=sub?(r.subsFresh===true?'ok':r.subsStatus||'unknown'):r.bitsStatus||'unknown';
+    const at=sub?r.subsCheckedAt:r.bitsCheckedAt,code=sub?r.subsError:r.bitsError,previous=at?' · Ostatni odczyt: '+fmtSignal(at):'';
+    if(status==='ok')return 'Odczyt: '+fmtSignal(at);
+    if(status==='partial')return 'Częściowy ranking'+previous;
+    if(status==='error')return (supportReasons[code]||'Nie udało się odczytać danych')+previous;
+    return 'Brak potwierdzonego odczytu'+previous;
+  }
   function supportNote(r){
-    const current=r.subsFresh===true,ok=r.bitsStatus==='ok';
-    return '<details class="mt-note"'+(current&&ok?'':' open')+'><summary><strong>Źródła wsparcia</strong> · Suby: '+esc(current?fmtSignal(r.subsCheckedAt):'niepotwierdzone')+' · Bitsy: '+esc(ok?fmtSignal(r.bitsCheckedAt):'ostatni odczyt '+fmtSignal(r.bitsCheckedAt))+'</summary><p>Suby: aktualna lista z Twitcha, ze wszystkimi dostępnymi stronami. Aktywne podarowane suby to liczba aktualnych prezentów danej osoby, a nie liczba wszystkich zakupów w historii. Staż i łączne gifty mogą pozostać nieznane.</p><p>Bitsy łącznie: oficjalny ranking Twitch z całej historii (do 100 pozycji, obecnie '+num(r.bitsLeaderboardCount||0)+'). Brak na liście nie oznacza zera. Bitsy i gifty zarejestrowane przez Trackera są osobne, zależą od okresu i nie są dodawane do historycznego rankingu.</p></details>';
+    const current=r.subsFresh===true,ok=r.bitsStatus==='ok',version=state.status?.collectorVersion||r.collectorVersion||0,worker=state.workerVersion||0;
+    const updated=version>=7&&worker>=7;
+    let hint=(!updated?'<p class="mt-support-warning"><strong>Aktualizacja wymagana:</strong> '+(version<7?'kolektor nie potwierdził v7. Sprawdź plik tracker.py w folderze zadania MATT TRACKER i uruchom kolektor ponownie. ':'')+(worker<7?'Worker nie potwierdził v7. Podmień worker.mjs i kliknij Deploy.':'')+'</p>':'');
+    if(updated&&(!current||!ok))hint+='<p class="mt-support-warning">Jeśli ponowna synchronizacja nie pomoże, uruchom Sprawdz-wsparcie.cmd na komputerze. '+(['auth','http401','http403'].includes(r.subsError)||['auth','http401','http403'].includes(r.bitsError)?'Sprawdź też uprawnienia Twitch do odczytu subskrypcji i Bitsów.':'')+'</p>';
+    return '<details class="mt-note"'+(current&&ok&&updated?'':' open')+'><summary><strong>Źródła wsparcia</strong> · '+(current&&ok?'Dane aktualne':'Wymagają sprawdzenia')+'</summary><div class="mt-source-grid"><div><strong>Subskrypcje</strong><small>'+esc(sourceState(r,'subs'))+'</small></div><div><strong>Bitsy</strong><small>'+esc(sourceState(r,'bits'))+'</small></div></div>'+hint+'<p>Suby: aktualna dostępna lista z Twitcha. Aktywne podarowane suby nie oznaczają wszystkich prezentów w historii. Bitsy łącznie: suma widocznych wpisów w rankingu Twitch z całej historii (do 100 pozycji). Nie jest to pełna suma kanału, jeśli ranking jest niepełny. Dane Trackera nie są dodawane ponownie.</p><p class="mt-support-version">Kolektor: '+(version?'v'+esc(version):'starsza wersja')+' · Worker: '+(worker?'v'+esc(worker):'starsza wersja')+'</p></details>';
+  }
+  function supportCards(r,users,sum){
+    const subCount=users.filter(u=>u.subActive===true).length;
+    const subKnown=r.subsFresh===true||!!r.subsCheckedAt&&users.some(u=>u.subActive!==null&&u.subActive!==undefined);
+    const bitsRows=users.filter(u=>typeof u.bitsKnown==='number'&&Number.isFinite(u.bitsKnown));
+    const bitsKnown=bitsRows.length>0||r.bitsStatus==='ok'&&r.bitsLeaderboardCount===0;
+    const historical=bitsRows.reduce((n,u)=>n+u.bitsKnown,0);
+    return [
+      ['Aktywne suby',subKnown?num(subCount):'—','✦',r.subsFresh?'Aktualna lista Twitch':subKnown?'Ostatni znany odczyt':'Brak odczytu'],
+      ['Bitsy (ranking Twitch)',bitsKnown?num(historical):'—','◆',r.bitsStatus==='ok'?bitsRows.length+' osób w rankingu':r.bitsStatus==='partial'?'Częściowy ranking':bitsKnown?'Ostatni znany odczyt':'Brak odczytu'],
+      ['Podarowane suby (Tracker)',num(sum('gifts')),'✦',''],
+      ['Bitsy zarejestrowane (Tracker)',num(sum('bits')),'◆','']
+    ];
+  }
+  function syncFeedback(){
+    const r=state.report;
+    if(state.access?.support&&r&&(r.subsFresh!==true||r.bitsStatus!=='ok'||(r.collectorVersion||0)<7||(state.workerVersion||0)<7)){
+      feedback('Raport przesłany. Sprawdź status źródeł wsparcia w Przeglądzie lub Subskrypcjach i wsparciu.',true);
+    }else feedback('Synchronizacja zakończona. Raport jest aktualny.');
   }
   function activeCount(){return Object.values(filters).filter(v=>v!==''&&v!=null).length+(period!=='all'&&!['alerts','streams'].includes(tab)?1:0);}
   function fieldSelect(key,label,values,value){return '<label>'+esc(label)+'<select name="'+esc(key)+'">'+options(values,value??'')+'</select></label>';}
@@ -343,8 +374,8 @@
     else if(tab==='overview'){
       const sum=k=>users.reduce((n,u)=>n+(metrics(u)[k]||0),0);
       body.innerHTML='<div class="mt-period"><label>Okres <select data-tr-period>'+options([['all','Od uruchomienia'],['month','Bieżący miesiąc'],['year','Bieżący rok']],period)+'</select></label></div><div class="mt-cards">'+[
-        ['Wykryci widzowie',num(users.filter(u=>metrics(u).streams||metrics(u).messages||metrics(u).seconds).length),'◉'],['Wiadomości',num(sum('messages')),'▤'],['Czas na czacie (szac.)',duration(sum('seconds')),'◷'],['Widzowie z lurkiem',num(users.filter(u=>metrics(u).lurks>0).length),'◌'],['Alerty moderatorów i VIP',num(list.length),'!'],...(a.support?[['Podarowane suby',num(sum('gifts')),'✦'],['Bitsy zarejestrowane',num(sum('bits')),'◆'],['Aktywne suby',r.subsFresh?num(users.filter(u=>u.subActive===true).length):'Niepotwierdzone','✦']]:[])
-      ].map(([k,v,i])=>'<div class="mt-card"><span>'+i+'</span><div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div></div>').join('')+'</div><div class="mt-note"><strong>Zakres danych</strong><p>Obecność oznacza wykrycie zalogowanego konta na czacie Twitch. Nie potwierdza oglądania obrazu ani słuchania transmisji. Lurk to wykrycie na czacie bez zarejestrowanej wiadomości w danej transmisji z pełnym pomiarem.</p><p>Pomiar od: '+fmt(r.startedAt)+'. Rangi: '+(r.rolesFresh?'sprawdzone przy raporcie':'niepotwierdzone; alerty wstrzymane')+'.</p></div><h3>Alerty do przejrzenia</h3>'+renderAlerts(list.slice(0,5));
+        ['Wykryci widzowie',num(users.filter(u=>metrics(u).streams||metrics(u).messages||metrics(u).seconds).length),'◉'],['Wiadomości',num(sum('messages')),'▤'],['Czas na czacie (szac.)',duration(sum('seconds')),'◷'],['Widzowie z lurkiem',num(users.filter(u=>metrics(u).lurks>0).length),'◌'],['Alerty moderatorów i VIP',num(list.length),'!'],...(a.support?supportCards(r,users,sum):[])
+      ].map(([k,v,i,note])=>'<div class="mt-card"><span>'+i+'</span><div class="mt-card-content"><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong>'+(note?'<small class="mt-card-note">'+esc(note)+'</small>':'')+'</div></div>').join('')+'</div>'+(a.support?supportNote(r):'')+'<div class="mt-note"><strong>Zakres danych</strong><p>Obecność oznacza wykrycie zalogowanego konta na czacie Twitch. Nie potwierdza oglądania obrazu ani słuchania transmisji. Lurk to wykrycie na czacie bez zarejestrowanej wiadomości w danej transmisji z pełnym pomiarem.</p><p>Pomiar od: '+fmt(r.startedAt)+'. Rangi: '+(r.rolesFresh?'sprawdzone przy raporcie':'niepotwierdzone; alerty wstrzymane')+'.</p></div><h3>Alerty do przejrzenia</h3>'+renderAlerts(list.slice(0,5));
     }else{
       if(!a.support){const allowed=new Set([...selectGroups().map(f=>f.key),...rangeGroups().flatMap(g=>g.items.flatMap(f=>[f.key+'Min',f.key+'Max']))]);filters=Object.fromEntries(Object.entries(filters).filter(([k])=>allowed.has(k)));}
       if(!sortKeys().includes(rank))rank=defaultSort(tab);
