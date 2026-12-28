@@ -9,6 +9,8 @@
   const role=r=>roleLabels[r]||'Widz';
   const preview=()=>!!sessionStorage.getItem('matt_preview_as_moderator');
   let root=null,state=null,tab='overview',period='all',search='',rank='messages',roleFilter='all',page=0,detail='',busy=false,timer=null,scope=0,alerts=0,lastBadge=0,badgeBusy=false;
+  let syncTimer=null,syncWatchId="",syncDeadline=0;
+  const SYNC_WAIT=150000,SYNC_INTERVAL=15000;
   const setAlerts=n=>{alerts=n;window.dispatchEvent(new CustomEvent('matt-tracker-alerts'));};
   async function api(path,body){
     if(preview())throw new Error('Dane prywatne są niedostępne w trybie podglądu konta.');
@@ -24,28 +26,69 @@
     badgeBusy=true;lastBadge=Date.now();const previous=scope;
     try{const x=await api('/status');if(previous===scope)setAlerts(x.alerts?.length||0);}catch(_){}finally{badgeBusy=false;}
   }
-  function unmount(){scope++;clearInterval(timer);timer=null;if(root)root.replaceChildren();root=null;state=null;busy=false;detail='';}
+  function unmount(){scope++;clearInterval(timer);timer=null;clearTimeout(syncTimer);syncTimer=null;syncWatchId='';syncDeadline=0;if(root)root.replaceChildren();root=null;state=null;busy=false;detail='';}
   function reset(){unmount();lastBadge=0;setAlerts(0);}
   function feedback(msg,error=false){root?.querySelectorAll('[data-tr-feedback]').forEach(el=>{el.textContent=msg;el.classList.toggle('error',error);});}
   async function load({quiet=false}={}){
     if(!root||busy)return;
     const generation=scope;busy=true;
-    try{const x=await api('/panel');if(generation!==scope||!root)return;state=x;lastBadge=Date.now();setAlerts(x.alerts?.length||0);paint();}
+    try{const x=await api('/panel');if(generation!==scope||!root)return;const completed=!!syncWatchId&&x.syncedRequest===syncWatchId;state=x;lastBadge=Date.now();setAlerts(x.alerts?.length||0);paint();watchSync();if(completed)feedback('Synchronizacja zakończona. Raport jest aktualny.');}
     catch(e){if(generation!==scope||!root)return;if(!state)root.innerHTML='<div class="mt-empty"><strong>Nie udało się otworzyć MATT TRACKER.</strong><p>'+esc(e.message)+'</p><button data-tr-action="refresh">Spróbuj ponownie</button></div>';else if(!quiet)feedback(e.message,true);if(!state)root.querySelector('[data-tr-action]')?.addEventListener('click',()=>load());}
     finally{if(generation===scope)busy=false;}
   }
-  async function mount(el){unmount();root=el;tab='overview';period='all';search='';rank='messages';roleFilter='all';page=0;root.innerHTML='<div class="mt-empty">Ładowanie MATT TRACKER…</div>';await load();if(root===el)timer=setInterval(()=>{if(!document.hidden&&!detail)load({quiet:true});},120000);}
+  async function mount(el){unmount();root=el;tab='overview';period='all';search='';rank='messages';roleFilter='all';page=0;root.innerHTML='<div class="mt-empty">Ładowanie MATT TRACKER…</div>';await load();if(root===el)timer=setInterval(()=>{if(!document.hidden&&!detail&&!syncTimer)load({quiet:true});},120000);}
   async function change(path,data,message){
     if(busy||!root)return;
     const generation=scope;busy=true;feedback('Zapisywanie…');
-    try{const x=await api(path,data);if(generation!==scope||!root)return;state=x;setAlerts(x.alerts?.length||0);paint();feedback(message);}
+    try{const x=await api(path,data);if(generation!==scope||!root)return;state=x;setAlerts(x.alerts?.length||0);paint();watchSync();feedback(message);}
     catch(e){if(generation===scope)feedback(e.message,true);}
     finally{if(generation===scope)busy=false;}
   }
   const metrics=u=>u?.[period]||{};
   const allUsers=()=>state?.report?.users?.filter(u=>!['bot','broadcaster'].includes(u.role))||[];
   const days=u=>u.lastSeen?Math.max(0,Math.floor((Date.now()-Date.parse(u.lastSeen))/86400000))+' dni':'Brak danych';
-  const pending=()=>state.control.syncId&&state.syncedRequest!==state.control.syncId;
+  const pending=()=>!!(state?.control?.enabled&&state.control.syncId&&state.syncedRequest!==state.control.syncId);
+  const timedOut=()=>pending()&&syncWatchId===state.control.syncId&&Date.now()>=syncDeadline;
+  function updateSyncStatus(){
+    if(!root||!state)return;
+    const s=status(),box=root.querySelector('.mt-status'),b=root.querySelector('[data-tr-action="sync"]');
+    if(box){box.className='mt-status '+s[0];box.querySelector('strong').textContent=s[1];box.querySelector('div small').textContent=s[2];const stamps=box.querySelectorAll('.mt-status-right small');stamps[0].textContent='Ostatni sygnał: '+(state.status?.at?fmt(state.status.at):'Brak');stamps[1].textContent='Raport: '+(state.publishedAt?fmt(state.publishedAt):'Jeszcze nie opublikowano');}
+    if(b){b.disabled=!state.control.enabled||(pending()&&!timedOut());b.textContent='⇄ '+(timedOut()?'Ponów synchronizację':pending()?'Synchronizacja oczekuje':'Synchronizuj teraz');}
+  }
+  function watchSync(){
+    if(!pending()){clearTimeout(syncTimer);syncTimer=null;syncWatchId='';syncDeadline=0;return;}
+    if(syncWatchId!==state.control.syncId){clearTimeout(syncTimer);syncTimer=null;syncWatchId=state.control.syncId;syncDeadline=Date.now()+SYNC_WAIT;}
+    if(timedOut()){
+      updateSyncStatus();
+      feedback('Brak potwierdzenia synchronizacji. Sprawdź sygnał kolektora na komputerze i ponów próbę.',true);
+      return;
+    }
+    if(!syncTimer)syncTimer=setTimeout(pollSync,SYNC_INTERVAL);
+  }
+  async function pollSync(){
+    syncTimer=null;
+    if(!root||!pending())return;
+    if(document.hidden||busy){watchSync();return;}
+    const generation=scope,target=syncWatchId;busy=true;
+    try{
+      const x=await api('/status');
+      if(generation!==scope||!root)return;
+      // Download the full report only when the requested report arrives, the control
+      // changes, or the user's access changes. Never keep a more privileged report.
+      if(x.syncedRequest===target||x.control.syncId!==target||!x.control.enabled||
+         x.publishedAt!==state.publishedAt||JSON.stringify(x.access)!==JSON.stringify(state.access)){
+        const full=await api('/panel');
+        if(generation!==scope||!root)return;state=full;
+        setAlerts(state.alerts?.length||0);lastBadge=Date.now();paint();
+        if(state.syncedRequest===target)feedback('Synchronizacja zakończona. Raport jest aktualny.');
+      }else{
+        state={...state,...x,report:state.report};
+        updateSyncStatus();
+        feedback(status()[0]==='offline'?'Kolektor nie odpowiada. Polecenie oczekuje na jego połączenie.':'Oczekiwanie na raport z komputera…');
+      }
+    }catch(e){if(generation===scope)feedback('Nie można sprawdzić synchronizacji: '+e.message,true);}
+    finally{if(generation===scope){busy=false;watchSync();}}
+  }
   function status(){
     const s=state.status,c=state.control;
     if(!s||Date.now()-Date.parse(s.at)>120000)return ['offline','Komputer offline','Brak aktualnego sygnału z kolektora.'];
@@ -71,7 +114,7 @@
     const r=state.report,users=allUsers(),a=state.access,s=status(),list=state.alerts||[];
     const tabs=[['overview','Przegląd'],['people','Widzowie'],['lurkers','Lurkerzy'],['staff','Moderacja i VIP'],['alerts','Alerty'+(list.length?' ('+list.length+')':'')],...(a.support?[['support','Subskrypcje i wsparcie']]:[]),['rankings','Rankingi'],['streams','Transmisje']];
     if(!tabs.some(x=>x[0]===tab))tab='overview';
-    root.innerHTML='<section class="mt"><header class="mt-head"><div><h2>MATT TRACKER</h2><p>Aktywność społeczności Twitch · MatthevC</p></div><div class="mt-actions"><button data-tr-action="refresh" title="Pobierz ostatni raport">↻ Odśwież widok</button>'+(a.control?'<button data-tr-action="sync" '+(!state.control.enabled||pending()?'disabled':'')+'>⇄ '+(pending()?'Synchronizacja oczekuje':'Synchronizuj teraz')+'</button><button class="'+(state.control.enabled?'mt-danger':'mt-primary')+'" data-tr-action="toggle">'+(state.control.enabled?'■ Zatrzymaj bota':'▶ Włącz bota')+'</button>':'')+'</div></header>'+
+    root.innerHTML='<section class="mt"><header class="mt-head"><div><h2>MATT TRACKER</h2><p>Aktywność społeczności Twitch · MatthevC</p></div><div class="mt-actions"><button data-tr-action="refresh" title="Pobierz ostatni raport">↻ Odśwież widok</button>'+(a.control?'<button data-tr-action="sync" '+(!state.control.enabled||(pending()&&!timedOut())?'disabled':'')+'>⇄ '+(timedOut()?'Ponów synchronizację':pending()?'Synchronizacja oczekuje':'Synchronizuj teraz')+'</button><button class="'+(state.control.enabled?'mt-danger':'mt-primary')+'" data-tr-action="toggle">'+(state.control.enabled?'■ Zatrzymaj bota':'▶ Włącz bota')+'</button>':'')+'</div></header>'+
       '<div class="mt-status '+s[0]+'"><span class="mt-dot"></span><div><strong>'+esc(s[1])+'</strong><small>'+esc(s[2])+'</small></div><div class="mt-status-right"><small>Ostatni sygnał: '+(state.status?.at?fmt(state.status.at):'Brak')+'</small><small>Raport: '+(state.publishedAt?fmt(state.publishedAt):'Jeszcze nie opublikowano')+'</small></div></div>'+
       '<div class="mt-feedback" role="status" data-tr-feedback></div><nav class="mt-tabs" aria-label="Statystyki">'+tabs.map(([k,t])=>'<button data-tr-tab="'+k+'" class="'+(tab===k?'active':'')+'" aria-pressed="'+(tab===k)+'">'+esc(t)+'</button>').join('')+'</nav><div data-tr-body></div>'+
       (detail&&users.some(u=>u.id===detail)?drawDetail(users.find(u=>u.id===detail)):'')+'</section>';
@@ -128,3 +171,4 @@
   }
   window.MattTracker={mount,unmount,reset,refreshBadge,alertCount:()=>alerts};
 })();
+

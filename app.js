@@ -3736,26 +3736,55 @@ function mattMaintenancePage(config = {}) {
 }
 
 let __mattRenderToken = 0;
+let __mattVisibleRoute = null, __mattVisibleAccess = null, __mattLastAuthKey = null;
+
+function mattRenderAccess() {
+  const role = window.currentUserRole || 'guest';
+  return { role, id: String(window.currentUserProfile?.auth_user_id || window.currentUserProfile?.id || ''),
+    permissions: [...(window.currentUserPermissions || [])].map(String).sort() };
+}
+function mattCanRetainView(before, after) {
+  if (!before) return false;
+  if (before.role === 'guest') return true;
+  if (before.id !== after.id || after.role === 'guest') return false;
+  if (after.role === 'admin') return true;
+  return before.role === after.role && before.permissions.every(p => after.permissions.includes(p));
+}
+function mattFinishRoute(token, route, access, frame = false) {
+  const complete = () => {
+    if (token !== __mattRenderToken) return;
+    __mattVisibleRoute = route;
+    __mattVisibleAccess = access;
+    document.documentElement.classList.remove("matt-route-loading");
+  };
+  if (frame) requestAnimationFrame(complete); else complete();
+}
 
 async function render() {
   const renderToken = ++__mattRenderToken;
-  document.documentElement.classList.add("matt-route-loading");
   const raw = window.MattRoute.hash.replace(/^#\/?/, "");
   const [rawPath, rawQuery = ""] = raw.split("?");
   const path = rawPath.replace(/^\/+|\/+$/g, "") || "";
   const eventMatch = path.match(/^events\/(.+)$/);
+  const routeId = path + '?' + rawQuery;
+  const access = mattRenderAccess();
+  // Keep the already hydrated route visible during non-sensitive refreshes.
+  // Navigation and reduced privileges still hide the old content.
+  if (__mattVisibleRoute !== routeId || !mattCanRetainView(__mattVisibleAccess, access)) {
+    document.documentElement.classList.add("matt-route-loading");
+  }
   if (path === "guides/phasmophobia") {
     if (window.MattPhasmoGuide) window.MattPhasmoGuide.render(document.getElementById('app'));
     document.title = "Poradniki — Phasmophobia | MATT'S WORLD";
     updateLinks(); closeMobileMenu();
-    document.documentElement.classList.remove("matt-route-loading");
+    mattFinishRoute(renderToken, routeId, access);
     return;
   }
   if (path === "guides" || path === "guides/dbd") {
     if (window.MattDBDGuide) window.MattDBDGuide.render(document.getElementById('app'));
     document.title = "Poradniki — Dead by Daylight | MATT'S WORLD";
     updateLinks(); closeMobileMenu();
-    document.documentElement.classList.remove("matt-route-loading");
+    mattFinishRoute(renderToken, routeId, access);
     return;
   }
 
@@ -3785,7 +3814,7 @@ async function render() {
     document.title = `${SITE_CONFIG.siteName} — Przerwa techniczna`;
     updateLinks();
     closeMobileMenu();
-    if (renderToken === __mattRenderToken) document.documentElement.classList.remove("matt-route-loading");
+    mattFinishRoute(renderToken, routeId, access);
     return;
   }
   const routeQuery = new URLSearchParams(rawQuery);
@@ -3803,7 +3832,7 @@ async function render() {
     setupContactForm();
     setupImagePreview();
     setupGlobalPageNavigation();
-    if (renderToken === __mattRenderToken) requestAnimationFrame(() => document.documentElement.classList.remove("matt-route-loading"));
+    mattFinishRoute(renderToken, routeId, access, true);
     return;
   }
 
@@ -3859,7 +3888,7 @@ async function render() {
     setupContactForm();
     setupImagePreview();
     setupGlobalPageNavigation();
-    if (renderToken === __mattRenderToken) requestAnimationFrame(() => document.documentElement.classList.remove("matt-route-loading"));
+    mattFinishRoute(renderToken, routeId, access, true);
     return;
   }
 
@@ -3872,13 +3901,14 @@ async function render() {
     setupImagePreview();
     setupGlobalPageNavigation();
     closeMobileMenu();
-    if (renderToken === __mattRenderToken) document.documentElement.classList.remove("matt-route-loading");
+    mattFinishRoute(renderToken, routeId, access);
     return;
   }
 
   if (path === "") {
-    app.innerHTML = page.body;
     const events = await loadEvents();
+    if (renderToken !== __mattRenderToken) return;
+    app.innerHTML = page.body;
     const homeEvents = document.getElementById("home-events");
     if (homeEvents) {
       const visibleEvents = [...events].filter(event => !event.archived)
@@ -3933,9 +3963,7 @@ async function render() {
     requestAnimationFrame(() => document.getElementById(jumpTarget)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
   closeMobileMenu();
-  if (renderToken === __mattRenderToken) {
-    requestAnimationFrame(() => document.documentElement.classList.remove("matt-route-loading"));
-  }
+  mattFinishRoute(renderToken, routeId, access, true);
 }
 
 function stripHtml(value) {
@@ -4326,6 +4354,15 @@ window.addEventListener("matt-auth-change", (e) => {
   window.currentUserIsAdmin = e.detail?.isAdmin === true;
   if (e.detail?.role) window.currentUserRole = e.detail.role;
   if (Array.isArray(e.detail?.permissions)) window.currentUserPermissions = e.detail.permissions;
+  const key = JSON.stringify(mattRenderAccess());
+  if (key === __mattLastAuthKey) return;
+  const access = mattRenderAccess();
+  __mattLastAuthKey = key;
+  // Don't hide the current route for changes that only grant access.
+  // If access is reduced, hide potentially private content immediately.
+  if (__mattVisibleAccess && !mattCanRetainView(__mattVisibleAccess, access)) {
+    document.documentElement.classList.add("matt-route-loading");
+  }
   setTimeout(() => { if (typeof window.render === 'function') window.render(); }, 0);
 });
 
@@ -4667,6 +4704,7 @@ document.addEventListener("click", (event) => {
   }
 });
 
+__mattLastAuthKey = JSON.stringify(mattRenderAccess());
 render();
 
 
@@ -4730,3 +4768,4 @@ setupAdminButton();
     },50);
   });
 })();
+
