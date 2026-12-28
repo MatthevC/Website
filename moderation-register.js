@@ -400,7 +400,7 @@
     return {queue,render};
   }
   function evidenceInfoMarkup() {
-    return '<section class="mr-evidence" data-evidence-info><div class="mr-evidence-head"><div><h4>Dowody i załączniki</h4><p>Prywatne pliki powiązane z tą osobą, niezależnie od aktualnej listy.</p></div><span class="mr-evidence-count" data-evidence-count>— / 10</span></div><div class="mr-evidence-list" data-saved-files></div><div data-evidence-actions hidden>'+evidenceFileInput()+'<div class="mr-evidence-list" data-pending-list></div><button class="mr-btn mr-primary mr-evidence-send" type="button" data-send-evidence hidden>Wyślij dowody</button></div><p class="mr-evidence-message" role="status" data-evidence-message>Ładowanie załączników…</p><button class="mr-btn" type="button" data-evidence-retry hidden>Odśwież załączniki</button></section>';
+    return '<section class="mr-evidence" data-evidence-info><div class="mr-evidence-head"><div><h4>Dowody i załączniki</h4><p>Prywatne pliki powiązane z tą osobą. Kliknij miniaturę, aby wyświetlić grafikę.</p></div><span class="mr-evidence-count" data-evidence-count>— / 10</span></div><div class="mr-evidence-list" data-saved-files></div><div data-evidence-actions hidden>'+evidenceFileInput()+'<div class="mr-evidence-list" data-pending-list></div><button class="mr-btn mr-primary mr-evidence-send" type="button" data-send-evidence hidden>Wyślij dowody</button></div><p class="mr-evidence-message" role="status" data-evidence-message>Ładowanie załączników…</p><button class="mr-btn" type="button" data-evidence-retry hidden>Odśwież załączniki</button></section>';
   }
   async function evidenceRequest(s,id,signal,options={}) {
     if(!authorized(s)||signal.aborted)throw Error('Sesja lub dostęp wygasły.');
@@ -414,6 +414,191 @@
     }
     return options.download?await response.blob():await response.json();
   }
+  // Only passive raster formats may be decoded in the private preview.
+  // The R2 gateway intentionally returns all downloads as application/octet-stream;
+  // inspect the actual bytes instead of trusting a user-controlled filename or MIME.
+  const isImageEvidence=file=>/\.(?:png|jpe?g|jfif|webp|gif|bmp)$/i.test(String(file?.name||''));
+  function rasterMime(bytes) {
+    const matches=(offset,values)=>values.every((value,i)=>bytes[offset+i]===value);
+    if(matches(0,[137,80,78,71,13,10,26,10]))return 'image/png';
+    if(matches(0,[255,216,255]))return 'image/jpeg';
+    if(matches(0,[71,73,70,56,55,97])||matches(0,[71,73,70,56,57,97]))return 'image/gif';
+    if(matches(0,[82,73,70,70])&&matches(8,[87,69,66,80]))return 'image/webp';
+    if(matches(0,[66,77]))return 'image/bmp';
+    return '';
+  }
+  function saveEvidenceBlob(blob,name) {
+    const link=document.createElement('a'),url=URL.createObjectURL(blob);
+    link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+  function previewMarkup(file) {
+    if(!isImageEvidence(file))return '<span class="mr-file-icon" aria-hidden="true">▤</span>';
+    return '<button class="mr-evidence-thumb" type="button" data-preview-file="'+Number(file.slot)+'" title="Otwórz podgląd grafiki" aria-label="Otwórz podgląd: '+esc(file.name)+'" data-preview-state="idle"><span aria-hidden="true">▧</span><small>Podgląd</small></button>';
+  }
+  function createEvidencePreviews({signal,dialog,list,liveInfo,getFiles,fetchBlob}) {
+    const cache=new Map();
+    const fileKey=file=>String(file.id)+':'+Number(file.slot);
+    const sameFile=(a,b)=>a&&b&&fileKey(a)===fileKey(b);
+    const stillListed=file=>getFiles().some(item=>sameFile(item,file));
+    let tail=Promise.resolve(),viewer=null,previewFile=null,observer=null,trigger=null;
+    const valid=file=>liveInfo()&&stillListed(file);
+    const findFile=slot=>getFiles().find(file=>file.slot===Number(slot));
+    function release(entry) {
+      if(entry.url)URL.revokeObjectURL(entry.url);
+      entry.url='';entry.blob=null;
+    }
+    function clear() {
+      closeViewer();
+      for(const entry of cache.values())release(entry);
+      cache.clear();
+      observer?.disconnect();
+    }
+    function closeViewer() {
+      const current=viewer,returnTo=trigger;
+      viewer=null;previewFile=null;trigger=null;
+      if(current){
+        if(current.open)current.close();
+        current.remove();
+      }
+      if(!signal.aborted&&dialog.open&&returnTo?.isConnected)returnTo.focus({preventScroll:true});
+    }
+    function failDecode(entry) {
+      if(cache.get(entry.key)!==entry||entry.state!=='ready')return;
+      release(entry);entry.state='unsupported';paint();
+    }
+    function makeImage(entry,alt) {
+      const img=document.createElement('img');
+      img.alt=alt;img.decoding='async';img.draggable=false;
+      img.onerror=()=>failDecode(entry);
+      img.src=entry.url;
+      return img;
+    }
+    function paint() {
+      if(!liveInfo())return;
+      for(const button of list.querySelectorAll('[data-preview-file]')){
+        const file=findFile(button.dataset.previewFile);
+        if(!file)continue;
+        const entry=cache.get(fileKey(file)),state=entry?.state||'idle';
+        // Do not recreate already displayed images when another preview finishes.
+        const token=state+':'+(entry?.url||'');
+        if(button._mrPreviewToken===token)continue;
+        button._mrPreviewToken=token;button.dataset.previewState=state;
+        if(state==='ready'){
+          const icon=document.createElement('span');icon.className='mr-evidence-expand';icon.setAttribute('aria-hidden','true');icon.textContent='⤢';
+          button.replaceChildren(makeImage(entry,''),icon);
+        }else{
+          const marker=document.createElement('span');marker.setAttribute('aria-hidden','true');marker.textContent=state==='loading'?'…':state==='error'||state==='unsupported'?'!':'▧';
+          const label=document.createElement('small');label.textContent=state==='loading'?'Ładowanie':state==='error'?'Ponów':state==='unsupported'?'Brak podglądu':'Podgląd';
+          button.replaceChildren(marker,label);
+        }
+      }
+      paintViewer();
+    }
+    function paintViewer() {
+      if(!viewer||!previewFile||!valid(previewFile))return;
+      const stage=$(viewer,'[data-image-stage]'),entry=cache.get(fileKey(previewFile)),state=entry?.state||'idle';
+      const token=state+':'+(entry?.url||'');
+      if(stage._mrPreviewToken===token)return;
+      stage._mrPreviewToken=token;
+      const zoom=$(viewer,'[data-image-zoom]'),download=$(viewer,'[data-image-download]');
+      zoom.disabled=download.disabled=state!=='ready';
+      stage.classList.remove('mr-image-actual');zoom.textContent='1:1';zoom.setAttribute('aria-pressed','false');
+      if(state==='ready'){
+        stage.replaceChildren(makeImage(entry,previewFile.name));
+      }else{
+        const msg=document.createElement('p');msg.className='mr-image-message';msg.setAttribute('role','status');
+        msg.textContent=state==='error'?'Nie udało się wczytać grafiki. Zamknij podgląd i kliknij miniaturę ponownie.':state==='unsupported'?'Nie można wyświetlić tej grafiki. Oryginalny plik nadal można pobrać z listy.':'Wczytywanie grafiki…';
+        stage.replaceChildren(msg);
+      }
+    }
+    function ensure(file,retry=false) {
+      if(!valid(file)||!isImageEvidence(file))return Promise.resolve(null);
+      const key=fileKey(file),old=cache.get(key);
+      if(old&&!(retry&&old.state==='error'))return old.promise;
+      const entry={key,file,state:'loading',blob:null,url:'',promise:null};
+      cache.set(key,entry);
+      // One private download at a time; all previews share the same in-flight promise.
+      const current=()=>valid(file)&&cache.get(key)===entry;
+      entry.promise=tail.then(async()=>{
+        if(!current())return null;
+        try{
+          const blob=await fetchBlob(file);
+          if(!current())return null;
+          if(!blob.size||blob.size>MAX_EVIDENCE_BYTES){entry.state='unsupported';return null;}
+          const mime=rasterMime(new Uint8Array(await blob.slice(0,16).arrayBuffer()));
+          if(!current())return null;
+          if(!mime){entry.state='unsupported';return null;}
+          entry.blob=blob;
+          entry.url=URL.createObjectURL(blob.slice(0,blob.size,mime));
+          entry.state='ready';return entry;
+        }catch(e){if(current()){release(entry);entry.state='error';}return null;}
+        finally{if(current())paint();}
+      });
+      tail=entry.promise.catch(()=>null);
+      paint();
+      return entry.promise;
+    }
+    function sync({resetErrors=false}={}) {
+      if(!liveInfo())return;
+      for(const [key,entry] of cache){
+        if(!stillListed(entry.file)||(resetErrors&&entry.state==='error')){
+          if(sameFile(previewFile,entry.file))closeViewer();
+          release(entry);cache.delete(key);
+        }
+      }
+      if(previewFile&&!stillListed(previewFile))closeViewer();
+      observer?.disconnect();
+      if(typeof IntersectionObserver==='function'){
+        const nextObserver=new IntersectionObserver(items=>{
+          if(observer!==nextObserver)return;
+          for(const item of items){
+            if(!item.isIntersecting||!item.target.isConnected||!list.contains(item.target))continue;
+            const file=findFile(item.target.dataset.previewFile);
+            if(file)ensure(file);
+            nextObserver.unobserve(item.target);
+          }
+        },{root:$(dialog,'.mr-dialog-body'),rootMargin:'0px',threshold:0.01});
+        observer=nextObserver;
+        for(const button of list.querySelectorAll('[data-preview-file]')){
+          const file=findFile(button.dataset.previewFile);
+          if(file&&!cache.has(fileKey(file)))observer.observe(button);
+        }
+      }
+      paint();
+    }
+    function open(file,button) {
+      if(!valid(file)||!isImageEvidence(file))return;
+      closeViewer();
+      previewFile=file;trigger=button;
+      viewer=document.createElement('dialog');viewer.className='mr-image-viewer';
+      viewer.setAttribute('aria-label','Pełnoekranowy podgląd załącznika');
+      viewer.innerHTML='<header class="mr-image-viewer-head"><div class="mr-image-title"><strong data-image-name></strong><small>Podgląd załącznika</small></div><div class="mr-image-tools"><button class="mr-btn" type="button" data-image-zoom title="Rozmiar rzeczywisty" aria-pressed="false" disabled>1:1</button><button class="mr-btn" type="button" data-image-download disabled>Pobierz</button><button class="mr-icon-btn mr-image-close" type="button" data-image-close aria-label="Zamknij podgląd" autofocus>×</button></div></header><div class="mr-image-stage" data-image-stage></div>';
+      $(viewer,'[data-image-name]').textContent=file.name;
+      $(viewer,'[data-image-close]').onclick=closeViewer;
+      $(viewer,'[data-image-zoom]').onclick=e=>{
+        if(!valid(file)||!viewer)return;
+        const stage=$(viewer,'[data-image-stage]'),zoomed=stage.classList.toggle('mr-image-actual');
+        e.currentTarget.textContent=zoomed?'Dopasuj':'1:1';e.currentTarget.setAttribute('aria-pressed',String(zoomed));
+        stage.scrollTop=stage.scrollLeft=0;
+      };
+      $(viewer,'[data-image-download]').onclick=()=>{
+        const entry=cache.get(fileKey(file));
+        if(valid(file)&&entry?.state==='ready'&&entry.blob)saveEvidenceBlob(entry.blob,file.name);
+      };
+      viewer.addEventListener('cancel',e=>{e.preventDefault();closeViewer();});
+      dialog.parentElement.append(viewer);
+      viewer.showModal();
+      ensure(file,true);paint();
+    }
+    async function cachedDownload(file) {
+      const entry=cache.get(fileKey(file));
+      if(entry?.state==='loading')await entry.promise;
+      return valid(file)&&entry?.state==='ready'&&cache.get(entry.key)===entry?entry.blob:null;
+    }
+    signal.addEventListener('abort',clear,{once:true});
+    return {sync,open,clear,cachedDownload};
+  }
   function wireEvidenceInfo(s,row,dialog,pending=[]) {
     const controller=new AbortController();s.evidenceAbort=controller;
     const signal=controller.signal,version=s.detailVersion,root=$(dialog,'[data-evidence-info]');
@@ -421,10 +606,12 @@
     const queue=[...pending];let files=[],canUpload=false,canDelete=false,loaded=false,busy=false;
     const liveInfo=()=>authorized(s)&&!signal.aborted&&dialog.open&&s.detailVersion===version;
     const slotPath=file=>'/'+Number(file.slot)+'/'+encodeURIComponent(file.id);
+    const previews=createEvidencePreviews({signal,dialog,list,liveInfo,getFiles:()=>files,fetchBlob:file=>evidenceRequest(s,row.id,signal,{path:slotPath(file),download:true})});
+
     function render(){
       if(!liveInfo())return;
       $(root,'[data-evidence-count]').textContent=(loaded?files.length:'—')+' / '+MAX_EVIDENCE;
-      list.innerHTML=files.length?files.map(file=>'<div class="mr-evidence-row"><span class="mr-file-icon" aria-hidden="true">▤</span><div class="mr-file-name"><strong>'+esc(file.name)+'</strong><small>'+fileSize(file.size)+' · '+esc(file.uploadedAt?new Date(file.uploadedAt).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw'}):'')+'</small></div><button class="mr-btn" type="button" data-download-file="'+file.slot+'" title="Pobierz plik" '+(busy?'disabled':'')+'>Pobierz</button>'+(canDelete?'<button class="mr-icon-btn" type="button" data-delete-file="'+file.slot+'" aria-label="Usuń dowód" title="Usuń dowód" '+(busy?'disabled':'')+'>×</button>':'')+'</div>').join(''):(loaded?'<p class="mr-muted">Nie dodano jeszcze dowodów.</p>':'');
+      list.innerHTML=files.length?files.map(file=>'<div class="mr-evidence-row'+(isImageEvidence(file)?' mr-evidence-image-row':'')+'">'+previewMarkup(file)+'<div class="mr-file-name"><strong>'+esc(file.name)+'</strong><small>'+fileSize(file.size)+' · '+esc(file.uploadedAt?new Date(file.uploadedAt).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw'}):'')+'</small></div><button class="mr-btn" type="button" data-download-file="'+file.slot+'" title="Pobierz plik" '+(busy?'disabled':'')+'>Pobierz</button>'+(canDelete?'<button class="mr-icon-btn" type="button" data-delete-file="'+file.slot+'" aria-label="Usuń dowód" title="Usuń dowód" '+(busy?'disabled':'')+'>×</button>':'')+'</div>').join(''):(loaded?'<p class="mr-muted">Nie dodano jeszcze dowodów.</p>':'');
       actions.hidden=!(canUpload||queue.length);
       pendingList.innerHTML=queueMarkup(queue);
       pendingList.querySelectorAll('button').forEach(btn=>btn.disabled=busy);
@@ -433,6 +620,7 @@
       send.disabled=busy||!loaded||!canUpload||files.length>=MAX_EVIDENCE;
       retry.disabled=busy;
       retry.hidden=busy;
+      previews.sync();
     }
     async function refresh(){
       if(!liveInfo())return false;
@@ -442,6 +630,7 @@
         if(!liveInfo())return false;
         files=Array.isArray(result.files)?result.files:[];
         loaded=true;canUpload=result.canUpload===true;canDelete=result.canDelete===true;
+        previews.sync({resetErrors:true});
         // An upload whose response was lost is identified by its stable request ID.
         for(let i=queue.length-1;i>=0;i--)if(files.some(f=>f.id===queue[i].id))queue.splice(i,1);
         message.textContent=queue.length&&!canUpload?'Brak uprawnienia do dodania plików do tego wpisu.':'';
@@ -449,7 +638,7 @@
       }catch(e){
         if(liveInfo()){
           // No stale filenames or access state after a failed authorization.
-          loaded=false;files=[];canUpload=false;canDelete=false;
+          loaded=false;files=[];canUpload=false;canDelete=false;previews.clear();
           message.textContent='Nie można wczytać dowodów. '+e.message+' Wpis w rejestrze pozostaje zapisany.';
         }
         return false;
@@ -481,6 +670,12 @@
     pendingList.onclick=e=>{const btn=e.target.closest('[data-pending-remove]');if(!btn||busy)return;queue.splice(Number(btn.dataset.pendingRemove),1);message.textContent='';render();};
     send.onclick=uploadQueue;retry.onclick=refresh;
     list.onclick=async e=>{
+      const preview=e.target.closest('[data-preview-file]');
+      if(preview){
+        const file=files.find(f=>f.slot===Number(preview.dataset.previewFile));
+        if(file&&liveInfo())previews.open(file,preview);
+        return;
+      }
       const download=e.target.closest('[data-download-file]'),remove=e.target.closest('[data-delete-file]');
       if(busy||(!download&&!remove))return;
       const file=files.find(f=>f.slot===Number(download?download.dataset.downloadFile:remove.dataset.deleteFile));
@@ -490,10 +685,11 @@
       try{
         if(download){
           message.textContent='Pobieranie pliku…';
-          const blob=await evidenceRequest(s,row.id,signal,{path:slotPath(file),download:true});
+          const cached=await previews.cachedDownload(file);
           if(!liveInfo())return;
-          const link=document.createElement('a'),url=URL.createObjectURL(blob);
-          link.href=url;link.download=file.name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+          const blob=cached||await evidenceRequest(s,row.id,signal,{path:slotPath(file),download:true});
+          if(!liveInfo())return;
+          saveEvidenceBlob(blob,file.name);
           message.textContent='Plik pobrany. Otwieraj wyłącznie zaufane załączniki.';
         }else{
           await evidenceRequest(s,row.id,signal,{method:'DELETE',path:slotPath(file)});
