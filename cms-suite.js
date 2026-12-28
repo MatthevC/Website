@@ -537,7 +537,9 @@
   }
 
   const canRegister = () => isStaff() && (viewerIsAdmin() || any('moderation.register.view','moderation.register.manage'));
+  const canTracker = () => isStaff() && (viewerIsAdmin() || any('tracker.activity.view','tracker.control.manage','tracker.alerts.manage','tracker.support.view'));
   function closeCenter() {
+    window.MattTracker?.unmount();
     window.MattModerationRegister?.unmount();
     centerModal?.classList.remove('active');
   }
@@ -576,7 +578,8 @@
   function paintToolbarNotificationCount() {
     const inbox = isStaff() && inboxCountReady && (viewerIsAdmin() || has('cms.inbox.view')) ? inboxNewCount : 0;
     const alerts = isStaff() && has('cms.notifications.view') ? unreadAlerts().length : 0;
-    const counts = {inbox, admin: alerts, security: alerts, alerts};
+    const tracker = canTracker() ? (window.MattTracker?.alertCount() || 0) : 0;
+    const counts = {inbox, admin: alerts, security: alerts, alerts, bots:tracker, tracker};
     const paint = (btn, count) => {
       if (!btn) return;
       const badges = [...btn.querySelectorAll('.matt-suite-count, [data-matt-inbox-badge], .matt-task-count')];
@@ -593,8 +596,8 @@
       badge.setAttribute('aria-label',`Do obsłużenia: ${count}`);
     };
     const btn=document.querySelector('[data-matt-suite-center]');
-    paint(btn,inbox+alerts);
-    if(btn) btn.title=`Centrum Moderacji: ${inbox} wniosków do obsłużenia, ${alerts} alertów`;
+    paint(btn,inbox+alerts+tracker);
+    if(btn) btn.title=`Centrum Moderacji: ${inbox} wniosków do obsłużenia, ${alerts} alertów administracyjnych, ${tracker} alertów TRACKER`;
     document.querySelectorAll('[data-center-tab], [data-center-section], [data-center-subtab]').forEach(btn=>paint(btn,counts[btn.dataset.centerTab || btn.dataset.centerSection || btn.dataset.centerSubtab]||0));
   }
   function installTaskBadgeStyle() {
@@ -632,7 +635,7 @@
   const ADMIN_SECTIONS = new Set(['settings','trash','security','history']);
   const centerGroups = () => [
     ['inbox','WNIOSKI / KONTAKT',isStaff() && (viewerIsAdmin() || has('cms.inbox.view'))?[['inbox','Wnioski',null]]:[]],
-    ['bots','BOTY', [['lobby','MATT LOBBY',null]].filter(()=>viewerIsAdmin() || any('lobby.conflicts.view','lobby.config.view'))],
+    ['bots','BOTY', [...((viewerIsAdmin() || any('lobby.conflicts.view','lobby.config.view')) ? [['lobby','MATT LOBBY',null]] : []), ...(canTracker() ? [['tracker','MATT TRACKER',null]] : [])]],
     ['register','KARTOTEKI',canRegister()?[['register','Kartoteki',null]]:[]],
     ['settings','Ustawienia',[[ 'links','Test linków','cms.links.check'], ...(viewerIsAdmin() ? [['gmail','Gmail API',null]] : [])]],
     ['trash','Kosz',centerTrashAdmin?[['trash','Kosz centralny',null]]:[]],
@@ -652,19 +655,21 @@
   }
 
   async function openCenter(tab=centerTab) {
-    if (!canRegister() && !viewerIsAdmin() && !any('cms.center.access','cms.history.view','cms.search','cms.notifications.view','cms.integrity.check','cms.links.check','cms.inbox.view','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage')) return;
+    if (!canRegister() && !canTracker() && !viewerIsAdmin() && !any('cms.center.access','cms.history.view','cms.search','cms.notifications.view','cms.integrity.check','cms.links.check','cms.inbox.view','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage')) return;
     centerTrashAdmin = viewerIsAdmin();
     const selection=resolveCenterTab(centerGroups(),tab);
     if(!selection)return;
     const {group:currentGroup,adminGroups,mainGroups,mainId}=selection;
     tab=selection.tab;
     window.MattModerationRegister?.unmount();
+    window.MattTracker?.unmount();
     centerTab=tab;
     const modal=ensureCenter();modal.classList.add('active');
     const nav=$('[data-center-tabs]',modal);
     nav.innerHTML=mainGroups.map(([id,label])=>`<button type="button" class="${mainId===id?'active':''}" aria-pressed="${mainId===id}" data-center-tab="${id}">${label}</button>`).join('');
     $$('[data-center-tab]',nav).forEach(btn=>btn.onclick=()=>openCenter(btn.dataset.centerTab));
     refreshInboxBadge();
+    if(canTracker() && tab!=='tracker')window.MattTracker?.refreshBadge();
     const body=$('[data-center-body]',modal);
     body.innerHTML='';
     if(mainId==='admin'){
@@ -674,7 +679,12 @@
       $$('[data-center-section]',sections).forEach(btn=>btn.onclick=()=>openCenter(btn.dataset.centerSection));
       body.appendChild(sections);
     }
-    if(currentGroup[2].length>1){
+    if(mainId==='bots'){
+      const botNav=document.createElement('nav');botNav.className='matt-bot-selector';botNav.setAttribute('aria-label','Boty społeczności');
+      const meta={lobby:['☷','Kolejka, gry i konflikty'],tracker:['◉','Aktywność, widzowie i alerty']};
+      botNav.innerHTML=currentGroup[2].map(([id,label])=>`<button type="button" class="${id===tab?'active':''}" aria-pressed="${id===tab}" data-center-subtab="${id}"><span class="matt-bot-icon">${meta[id]?.[0]||'◇'}</span><span><strong>${esc(label)}</strong><small>${esc(meta[id]?.[1]||'')}</small></span></button>`).join('');
+      $$('[data-center-subtab]',botNav).forEach(btn=>btn.onclick=()=>openCenter(btn.dataset.centerSubtab));body.appendChild(botNav);
+    } else if(currentGroup[2].length>1){
       const sub=document.createElement('nav');sub.className='matt-center-subtabs';sub.setAttribute('aria-label','Narzędzia sekcji');
       sub.innerHTML=currentGroup[2].map(([id,label])=>`<button type="button" class="${id===tab?'active':''}" aria-pressed="${id===tab}" data-center-subtab="${id}">${label}</button>`).join('');
       $$('[data-center-subtab]',sub).forEach(btn=>btn.onclick=()=>openCenter(btn.dataset.centerSubtab));
@@ -686,6 +696,10 @@
       if(tab==='register') {
         if(!window.MattModerationRegister) throw new Error('Moduł rejestru nie jest jeszcze dostępny. Odśwież stronę.');
         await window.MattModerationRegister.mount(content);
+      }
+      else if(tab==='tracker') {
+        if(!window.MattTracker) throw new Error('Moduł MATT TRACKER nie jest dostępny.');
+        await window.MattTracker.mount(content);
       }
       else if(tab==='inbox') await renderInbox(content);
       else if(tab==='search') await renderSearch(content);
@@ -1871,7 +1885,7 @@
 
   function injectToolbar() {
     const toolbar=document.getElementById('cms-admin-toolbar');if(!toolbar)return;
-    if(!toolbar.querySelector('[data-matt-suite-center]') && (canRegister() || viewerIsAdmin() || any('cms.center.access','cms.inbox.view','cms.search','cms.history.view','cms.notifications.view','cms.links.check','cms.integrity.check','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage'))) {
+    if(!toolbar.querySelector('[data-matt-suite-center]') && (canRegister() || canTracker() || viewerIsAdmin() || any('cms.center.access','cms.inbox.view','cms.search','cms.history.view','cms.notifications.view','cms.links.check','cms.integrity.check','cms.trash.view','backups.view','lobby.conflicts.view','lobby.config.view','statistics.view','site.maintenance.manage'))) {
       const btn=document.createElement('button');btn.type='button';btn.dataset.mattSuiteCenter='1';btn.innerHTML='◎ CENTRUM MODERACJI';btn.addEventListener('click',()=>openCenter());
       const backups=toolbar.querySelector('[data-cms-action="backups"]');toolbar.insertBefore(btn,backups||toolbar.querySelector('[data-cms-action="save"]'));
     }
@@ -1987,7 +2001,9 @@
     document.head.appendChild(style);
     let lastHistoryPermissionKey=historyPermissionsKey();
     window.addEventListener('matt-auth-change',()=>{
-      if(centerTab==='register')closeCenter();
+      if(centerTab==='register'||centerTab==='tracker'){closeCenter();const body=centerModal?.querySelector('[data-center-body]');if(body)body.innerHTML='';}
+      window.MattTracker?.reset();
+      setTimeout(()=>{if(canTracker())window.MattTracker?.refreshBadge();},1500);
       const key=historyPermissionsKey();
       if(key!==lastHistoryPermissionKey || !has('cms.history.view')){
         lastHistoryPermissionKey=key;resetHistory();
@@ -1999,6 +2015,9 @@
         }
       }
     });
+    window.addEventListener('matt-tracker-alerts',paintToolbarNotificationCount);
+    window.setTimeout(()=>{if(canTracker())window.MattTracker?.refreshBadge();},1500);
+    window.setInterval(()=>{if(centerModal?.classList.contains('active') && canTracker() && !document.hidden && centerTab!=='tracker')window.MattTracker?.refreshBadge();},300000);
     // Cheap timer; actual Firestore reads are gated by ALERT_POLL_MS.
     window.setInterval(()=>{if(!document.hidden)updateToolbarAlertBadge();},60000);
     purgeTrashOccasionally();

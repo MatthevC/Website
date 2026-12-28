@@ -4,6 +4,10 @@ const MATT_DEFAULT_AVATAR = "assets/pictures/social/default-avatar.svg";
 // Dodatkowe, bardziej szczegółowe uprawnienia. Są scalane z katalogiem Firebase,
 // aby były od razu dostępne w panelu Zarządzaj kontami bez dokładania plików wdrożeniowych do paczki strony.
 const MATT_EXTRA_PERMISSION_CATALOG = [
+  {permission:"tracker.activity.view",group_name:"MATT TRACKER",label:"Podgląd aktywności",description:"Statystyki obecności na czacie, wiadomości i transmisji.",sort_order:645},
+  {permission:"tracker.control.manage",group_name:"MATT TRACKER",label:"Sterowanie botem",description:"Włączanie, zatrzymywanie i ręczna synchronizacja kolektora.",sort_order:646},
+  {permission:"tracker.alerts.manage",group_name:"MATT TRACKER",label:"Zarządzanie alertami",description:"Usprawiedliwienia i indywidualne wyłączanie alertów nieobecności.",sort_order:647},
+  {permission:"tracker.support.view",group_name:"MATT TRACKER",label:"Podgląd wsparcia",description:"Statystyki subskrypcji, prezentów i bitsów.",sort_order:648},
   {permission:"moderation.register.view",group_name:"CENTRUM MODERACJI",label:"Podgląd i dodawanie do obserwacji",description:"Dostęp do czterech list, powodów, dat i historii. Dodawanie nowych osób do obserwacji, bez edycji istniejących wpisów.",sort_order:680},
   {permission:"moderation.register.manage",group_name:"CENTRUM MODERACJI",label:"Zarządzanie rejestrem osób",description:"Podgląd, dodawanie osób, edycja powodów i notatek oraz przenoszenie między listami.",sort_order:681},
   { permission:"cms.inbox.delete", group_name:"CENTRUM MODERACJI", label:"Wnioski — trwałe usuwanie", description:"Wymaga uprawnień do obsługi zgłoszeń.", sort_order:850 },
@@ -163,6 +167,10 @@ const MATT_EXTRA_PERMISSION_CATALOG = [
 
 function mattFriendlyPermissionLabel(permission) {
   const explicit = {
+    "tracker.activity.view":"Przeglądaj statystyki aktywności",
+    "tracker.control.manage":"Włączaj i zatrzymuj MATT TRACKER",
+    "tracker.alerts.manage":"Zarządzaj alertami nieobecności",
+    "tracker.support.view":"Przeglądaj statystyki wsparcia",
     "moderation.register.view":"Podgląd i dodawanie do obserwacji",
     "moderation.register.manage":"Zarządzanie rejestrem osób",
     "backups.manual.create":"Utwórz ręczną kopię zapasową",
@@ -226,6 +234,7 @@ const MATT_PERMISSION_GROUP_ORDER = [
   ["accounts.", "KONTA I DOSTĘP", 70],
   ["cms.", "CENTRUM MODERACJI", 75],
   ["lobby.", "MATT LOBBY", 76],
+  ["tracker.", "MATT TRACKER", 77],
   ["statistics.", "CENTRUM MODERACJI", 80],
   ["audit.", "KONTA I DOSTĘP", 80]
 ];
@@ -728,6 +737,12 @@ const MATT_ACCESS_AREAS = [
     ['Konfiguracja lobby','Zmiana ustawień kolejki i profili gier','lobby.edit lobby.config.edit'],
     ['Obsługa konfliktów','Dodawanie i edycja konfliktów','lobby.conflicts.create lobby.conflicts.edit'],
     ['Usuwanie konfliktów','Usuwanie istniejących wpisów','lobby.conflicts.delete']
+  ]},
+  {id:'tracker',name:'MATT TRACKER',icon:'◉',desc:'Aktywność widzów, alerty i sterowanie botem',roots:['tracker'],packs:[
+    ['Podgląd aktywności','Statystyki czatu, obecność, transmisje i alerty','tracker.activity.view'],
+    ['Sterowanie botem','Włączanie, zatrzymywanie i ręczna synchronizacja','tracker.control.manage'],
+    ['Zarządzanie alertami','Usprawiedliwienia i wyłączanie alertów','tracker.alerts.manage'],
+    ['Podgląd wsparcia','Dane o subskrypcjach, giftach i bitsach','tracker.support.view']
   ]},
   {id:'center',name:'Centrum Moderacji',icon:'◎',desc:'Panel, alerty, historia, narzędzia CMS i kartoteki',roots:['cms','statistics','audit'],packs:[
     ['Dostęp do centrum','Otwieranie panelu moderacji','cms.center.access'],

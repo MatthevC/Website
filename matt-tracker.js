@@ -1,0 +1,130 @@
+(() => {
+  'use strict';
+  const URL='https://matt-world-tracker.mateuszchrusciel95.workers.dev';
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmt=v=>v?new Date(v).toLocaleString('pl-PL',{timeZone:'Europe/Warsaw',dateStyle:'short',timeStyle:'short'}):'Nie wykryto';
+  const num=v=>v==null?'—':Number(v).toLocaleString('pl-PL');
+  const duration=v=>v==null?'—':Math.floor(v/3600)+' h '+Math.floor(v%3600/60)+' min';
+  const roleLabels={moderator:'Moderator',vip:'VIP',viewer:'Widz',broadcaster:'Twórca',bot:'Bot'};
+  const role=r=>roleLabels[r]||'Widz';
+  const preview=()=>!!sessionStorage.getItem('matt_preview_as_moderator');
+  let root=null,state=null,tab='overview',period='all',search='',rank='messages',roleFilter='all',page=0,detail='',busy=false,timer=null,scope=0,alerts=0,lastBadge=0,badgeBusy=false;
+  const setAlerts=n=>{alerts=n;window.dispatchEvent(new CustomEvent('matt-tracker-alerts'));};
+  async function api(path,body){
+    if(preview())throw new Error('Dane prywatne są niedostępne w trybie podglądu konta.');
+    const {data}=await window.firebaseClient.auth.getSession();
+    const token=data?.session?.access_token;if(!token)throw new Error('Zaloguj się ponownie.');
+    const r=await fetch(URL+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
+    let x;try{x=await r.json();}catch(_){throw new Error('Nieprawidłowa odpowiedź serwera TRACKER.');}
+    if(!r.ok||!x.ok)throw new Error(x.error||'Nie udało się wykonać operacji.');
+    return x;
+  }
+  async function refreshBadge(){
+    if(preview()||document.hidden||badgeBusy||Date.now()-lastBadge<300000)return;
+    badgeBusy=true;lastBadge=Date.now();const previous=scope;
+    try{const x=await api('/status');if(previous===scope)setAlerts(x.alerts?.length||0);}catch(_){}finally{badgeBusy=false;}
+  }
+  function unmount(){scope++;clearInterval(timer);timer=null;if(root)root.replaceChildren();root=null;state=null;busy=false;detail='';}
+  function reset(){unmount();lastBadge=0;setAlerts(0);}
+  function feedback(msg,error=false){root?.querySelectorAll('[data-tr-feedback]').forEach(el=>{el.textContent=msg;el.classList.toggle('error',error);});}
+  async function load({quiet=false}={}){
+    if(!root||busy)return;
+    const generation=scope;busy=true;
+    try{const x=await api('/panel');if(generation!==scope||!root)return;state=x;lastBadge=Date.now();setAlerts(x.alerts?.length||0);paint();}
+    catch(e){if(generation!==scope||!root)return;if(!state)root.innerHTML='<div class="mt-empty"><strong>Nie udało się otworzyć MATT TRACKER.</strong><p>'+esc(e.message)+'</p><button data-tr-action="refresh">Spróbuj ponownie</button></div>';else if(!quiet)feedback(e.message,true);if(!state)root.querySelector('[data-tr-action]')?.addEventListener('click',()=>load());}
+    finally{if(generation===scope)busy=false;}
+  }
+  async function mount(el){unmount();root=el;tab='overview';period='all';search='';rank='messages';roleFilter='all';page=0;root.innerHTML='<div class="mt-empty">Ładowanie MATT TRACKER…</div>';await load();if(root===el)timer=setInterval(()=>{if(!document.hidden&&!detail)load({quiet:true});},120000);}
+  async function change(path,data,message){
+    if(busy||!root)return;
+    const generation=scope;busy=true;feedback('Zapisywanie…');
+    try{const x=await api(path,data);if(generation!==scope||!root)return;state=x;setAlerts(x.alerts?.length||0);paint();feedback(message);}
+    catch(e){if(generation===scope)feedback(e.message,true);}
+    finally{if(generation===scope)busy=false;}
+  }
+  const metrics=u=>u?.[period]||{};
+  const allUsers=()=>state?.report?.users?.filter(u=>!['bot','broadcaster'].includes(u.role))||[];
+  const days=u=>u.lastSeen?Math.max(0,Math.floor((Date.now()-Date.parse(u.lastSeen))/86400000))+' dni':'Brak danych';
+  const pending=()=>state.control.syncId&&state.syncedRequest!==state.control.syncId;
+  function status(){
+    const s=state.status,c=state.control;
+    if(!s||Date.now()-Date.parse(s.at)>120000)return ['offline','Komputer offline','Brak aktualnego sygnału z kolektora.'];
+    if(s.epoch!==c.epoch||s.recording!==c.enabled)return ['waiting','Polecenie oczekuje','Bot zastosuje ustawienie przy kolejnym połączeniu.'];
+    if(!c.enabled)return ['offline','Monitorowanie wyłączone','Dane historyczne pozostają dostępne.'];
+    if(!s.connected||s.error)return ['waiting','Ograniczone działanie',s.error||'Oczekiwanie na połączenie z Twitch.'];
+    return ['online',s.live?'Transmisja trwa':'Bot gotowy',s.live?'Zbieranie danych lokalnie.':'Oczekiwanie na transmisję.'];
+  }
+  const metricNames={messages:'Wiadomości',seconds:'Czas na czacie (szac.)',streams:'Transmisje',lurks:'Transmisje bez wiadomości',gifts:'Podarowane suby',bits:'Bitsy',subMonths:'Ujawniony staż suba',giftKnown:'Znane łączne gifty'};
+  const metricValue=(u,k)=>k==='subMonths'||k==='giftKnown'?u[k]:metrics(u)[k];
+  const options=(xs,value)=>xs.map(([v,l])=>'<option value="'+esc(v)+'" '+(v===value?'selected':'')+'>'+esc(l)+'</option>').join('');
+  const pill=(name,cls='')=>'<span class="mt-pill '+cls+'">'+esc(name)+'</span>';
+  function drawDetail(u){
+    const support=state.access.support,ex=state.control.exceptions?.[u.id]||{},staff=['moderator','vip'].includes(u.role);
+    return '<div class="mt-detail" role="dialog" aria-label="Informacje o użytkowniku"><div class="mt-detail-inner"><header><div><h3>'+esc(u.name||u.login)+'</h3><span>@'+esc(u.login)+' · '+esc(role(u.role))+'</span></div><button data-tr-action="close-detail" aria-label="Zamknij szczegóły">×</button></header><div class="mt-feedback" role="status" data-tr-feedback></div><div class="mt-details-grid">'+[
+      ['Pierwsza wykryta obecność',fmt(u.firstSeen)],['Ostatnia wykryta obecność',fmt(u.lastSeen)],['Ostatnia wiadomość',fmt(u.lastMessage)],['Obecna ranga od wykrycia',fmt(u.roleSince)],['Dni od obecności',days(u)],['Pominięte transmisje z pełnym pomiarem',num(u.missedStreams)],['Wiadomości',num(metrics(u).messages)],['Czas na czacie (szac.)',duration(metrics(u).seconds)],['Transmisje z wykryciem',num(metrics(u).streams)],['Transmisje bez wiadomości',num(metrics(u).lurks)],...(support?[['Subskrypcja',u.subActive==null?'Nieznana':u.subActive?'Aktywna '+(u.subTier||''):'Nieaktywna'],['Ujawniony staż suba',u.subMonths==null?'Nieznany':num(u.subMonths)+' mies.'],['Gifty zarejestrowane',num(metrics(u).gifts)],['Łączne gifty zgłoszone przez Twitch',num(u.giftKnown)],['Bitsy',num(metrics(u).bits)]]:[])
+      ].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+      (staff&&state.access.alerts?'<form data-tr-exception><h4>Alerty nieobecności</h4><label>Usprawiedliwienie do (włącznie)<input type="date" name="until" value="'+esc(ex.until||'')+'"></label><label class="mt-check"><input type="checkbox" name="disabled" '+(ex.disabled?'checked':'')+'> Wyłącz alerty dla tej osoby</label><p>Nie zmienia rangi ani zarejestrowanej aktywności.</p><button class="mt-primary" type="submit">Zapisz ustawienia</button><button type="button" data-tr-action="clear-exception">Usuń wyjątek</button></form>':'')+
+      (state.access.admin?'<button class="mt-danger" data-tr-action="forget">Usuń i wyklucz dane z pomiaru</button>':'')+'</div></div>';
+  }
+  function paint(){
+    if(!state||!root)return;
+    const r=state.report,users=allUsers(),a=state.access,s=status(),list=state.alerts||[];
+    const tabs=[['overview','Przegląd'],['people','Widzowie'],['lurkers','Lurkerzy'],['staff','Moderacja i VIP'],['alerts','Alerty'+(list.length?' ('+list.length+')':'')],...(a.support?[['support','Subskrypcje i wsparcie']]:[]),['rankings','Rankingi'],['streams','Transmisje']];
+    if(!tabs.some(x=>x[0]===tab))tab='overview';
+    root.innerHTML='<section class="mt"><header class="mt-head"><div><h2>MATT TRACKER</h2><p>Aktywność społeczności Twitch · MatthevC</p></div><div class="mt-actions"><button data-tr-action="refresh" title="Pobierz ostatni raport">↻ Odśwież widok</button>'+(a.control?'<button data-tr-action="sync" '+(!state.control.enabled||pending()?'disabled':'')+'>⇄ '+(pending()?'Synchronizacja oczekuje':'Synchronizuj teraz')+'</button><button class="'+(state.control.enabled?'mt-danger':'mt-primary')+'" data-tr-action="toggle">'+(state.control.enabled?'■ Zatrzymaj bota':'▶ Włącz bota')+'</button>':'')+'</div></header>'+
+      '<div class="mt-status '+s[0]+'"><span class="mt-dot"></span><div><strong>'+esc(s[1])+'</strong><small>'+esc(s[2])+'</small></div><div class="mt-status-right"><small>Ostatni sygnał: '+(state.status?.at?fmt(state.status.at):'Brak')+'</small><small>Raport: '+(state.publishedAt?fmt(state.publishedAt):'Jeszcze nie opublikowano')+'</small></div></div>'+
+      '<div class="mt-feedback" role="status" data-tr-feedback></div><nav class="mt-tabs" aria-label="Statystyki">'+tabs.map(([k,t])=>'<button data-tr-tab="'+k+'" class="'+(tab===k?'active':'')+'" aria-pressed="'+(tab===k)+'">'+esc(t)+'</button>').join('')+'</nav><div data-tr-body></div>'+
+      (detail&&users.some(u=>u.id===detail)?drawDetail(users.find(u=>u.id===detail)):'')+'</section>';
+    const body=root.querySelector('[data-tr-body]');
+    if(!r){body.innerHTML='<div class="mt-empty"><strong>Brak pierwszego raportu.</strong><p>Skonfiguruj kolektor na komputerze, włącz bota i prześlij raport po transmisji lub ręcznie.</p></div>';}
+    else if(tab==='overview'){
+      const sum=k=>users.reduce((n,u)=>n+(metrics(u)[k]||0),0);
+      body.innerHTML='<div class="mt-period"><label>Okres <select data-tr-period>'+options([['all','Od uruchomienia'],['month','Bieżący miesiąc'],['year','Bieżący rok']],period)+'</select></label></div><div class="mt-cards">'+[
+        ['Wykryci widzowie',num(users.filter(u=>metrics(u).streams||metrics(u).messages||metrics(u).seconds).length),'◉'],['Wiadomości',num(sum('messages')),'▤'],['Czas na czacie (szac.)',duration(sum('seconds')),'◷'],['Widzowie z lurkiem',num(users.filter(u=>metrics(u).lurks>0).length),'◌'],['Alerty moderatorów i VIP',num(list.length),'!'],...(a.support?[['Podarowane suby',num(sum('gifts')),'✦'],['Bitsy',num(sum('bits')),'◆']]:[])
+      ].map(([k,v,i])=>'<div class="mt-card"><span>'+i+'</span><div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div></div>').join('')+'</div><div class="mt-note"><strong>Zakres danych</strong><p>Obecność oznacza wykrycie zalogowanego konta na czacie Twitch. Nie potwierdza oglądania obrazu ani słuchania transmisji. Lurk to wykrycie na czacie bez zarejestrowanej wiadomości w danej transmisji z pełnym pomiarem.</p><p>Pomiar od: '+fmt(r.startedAt)+'. Rangi: '+(r.rolesFresh?'sprawdzone przy raporcie':'niepotwierdzone; alerty wstrzymane')+'.</p></div><h3>Alerty do przejrzenia</h3>'+renderAlerts(list.slice(0,5));
+    }else if(tab==='alerts'){body.innerHTML='<div class="mt-note"><strong>Moderatorzy: ponad 7 dni · VIP: ponad 21 dni</strong><p>Alert wyłącznie po pominięciu transmisji z pełnym pomiarem. Przerwa streamera, awaria i wyłączenie bota nie są podstawą nowych alertów. Rangi zmieniasz samodzielnie na Twitchu.</p></div>'+renderAlerts(list);}
+    else if(tab==='streams'){
+      body.innerHTML='<div class="mt-table-wrap"><table><thead><tr><th>Transmisja</th><th>Rozpoczęcie</th><th>Zakończenie</th><th>Osoby</th><th>Lurki</th><th>Wiadomości</th><th>Pomiar</th></tr></thead><tbody>'+r.streams.map(x=>'<tr><td>'+esc(x.title||'Transmisja')+'</td><td>'+fmt(x.start)+'</td><td>'+(x.end?fmt(x.end):'W toku')+'</td><td>'+num(x.users)+'</td><td>'+num(x.lurks)+'</td><td>'+num(x.messages)+'</td><td>'+pill(x.end?(x.complete?'Pełny':'Niepełny'):'W toku',x.complete?'good':'muted')+'</td></tr>').join('')+'</tbody></table></div>'+(r.streams.length?'':'<div class="mt-empty">Brak zakończonych transmisji.</div>');
+    }else{
+      const keys=['messages','seconds','streams','lurks',...(a.support?['gifts','bits','subMonths','giftKnown']:[])];
+      if(!keys.includes(rank))rank='messages';
+      if(tab==='lurkers')rank='lurks';
+      if(tab==='support'&&!['gifts','bits','subMonths','giftKnown'].includes(rank))rank='gifts';
+      const sortKeys=tab==='support'?keys.filter(k=>['gifts','bits','subMonths','giftKnown'].includes(k)):keys;
+      if(tab==='staff'&&rank==='lurks')rank='streams';
+      if(tab==='support')body.innerHTML='<div class="mt-note">Staż subskrypcji i łączna liczba prezentów mogą być nieznane, dopóki Twitch nie przekaże ich w zdarzeniu. Gifty i bitsy zebrane przez bota obejmują czas działania kolektora.</div>';
+      body.innerHTML+='<div class="mt-filters"><label class="mt-search">Szukaj <input type="search" data-tr-search placeholder="Nick Twitch…" value="'+esc(search)+'"></label><label>Ranga <select data-tr-role>'+options([['all','Wszystkie'],['moderator','Moderator'],['vip','VIP'],['viewer','Widz']],roleFilter)+'</select></label><label>Okres <select data-tr-period>'+options([['all','Od uruchomienia'],['month','Bieżący miesiąc'],['year','Bieżący rok']],period)+'</select></label><label>Sortuj według <select data-tr-rank>'+options(sortKeys.map(k=>[k,metricNames[k]]),rank)+'</select></label></div><div data-tr-results></div>';
+      drawUsers();
+    }
+    bind();
+  }
+  function renderAlerts(list){return list.length?'<div class="mt-alerts">'+list.map(x=>'<button class="mt-alert" data-tr-person="'+esc(x.id)+'"><span class="mt-alert-icon">!</span><span><strong>'+esc(x.name||x.login)+'</strong><small>'+esc(role(x.role))+' · '+num(x.missedStreams)+' pominiętych transmisji · '+num(x.days)+' dni od punktu odniesienia</small></span><span>Informacje ›</span></button>').join('')+'</div>':'<div class="mt-empty">Brak aktywnych alertów.</div>';}
+  function drawUsers(){
+    const target=root?.querySelector('[data-tr-results]');if(!target)return;
+    const staff=tab==='staff',support=tab==='support',ranking=tab==='rankings';
+    const rows=allUsers().filter(u=>(!staff||['moderator','vip'].includes(u.role))&&(tab!=='lurkers'||metrics(u).lurks>0)&&(!support||u.subActive===true||u.subMonths!=null||u.giftKnown!=null||metrics(u).gifts||metrics(u).bits)&&(roleFilter==='all'||u.role===roleFilter)&&((u.name+' '+u.login).toLocaleLowerCase().includes(search.toLocaleLowerCase()))).sort((a,b)=>(metricValue(b,rank)??-1)-(metricValue(a,rank)??-1)||a.login.localeCompare(b.login,'pl'));
+    const pages=Math.max(1,Math.ceil(rows.length/25));page=Math.min(page,pages-1);
+    const alertsSet=new Set(state.alerts.map(x=>x.id));
+    target.innerHTML='<div class="mt-result-count">'+num(rows.length)+' osób · '+esc(metricNames[rank])+'</div><div class="mt-table-wrap"><table><thead><tr>'+(ranking?'<th>Pozycja</th>':'')+'<th>Użytkownik</th><th>Ranga</th>'+(support?'<th>Sub</th><th>Staż (mies.)</th><th>Gifty</th><th>Bitsy</th>':'<th>Ostatnio wykryty</th><th>Ostatnia wiadomość</th><th>Wiadomości</th><th>Czas (szac.)</th><th>Lurki</th><th>Pominięte</th>')+(ranking&&['gifts','bits','subMonths','giftKnown','streams'].includes(rank)?'<th>'+esc(metricNames[rank])+'</th>':'')+'<th>Informacje</th></tr></thead><tbody>'+rows.slice(page*25,(page+1)*25).map((u,i)=>'<tr class="'+(alertsSet.has(u.id)?'mt-flagged':'')+'">'+(ranking?'<td>'+num(page*25+i+1)+'</td>':'')+'<td><strong>'+esc(u.name||u.login)+'</strong><small>@'+esc(u.login)+'</small></td><td>'+pill(role(u.role),u.role)+(alertsSet.has(u.id)?pill('Alert','warn'):'')+'</td>'+(support?'<td>'+pill(u.subActive==null?'Nieznany':u.subActive?'Aktywny':'Nieaktywny',u.subActive?'good':'muted')+'</td><td>'+num(u.subMonths)+'</td><td>'+num(metrics(u).gifts)+'</td><td>'+num(metrics(u).bits)+'</td>':'<td>'+fmt(u.lastSeen)+'<small>'+esc(days(u))+'</small></td><td>'+fmt(u.lastMessage)+'</td><td>'+num(metrics(u).messages)+'</td><td>'+duration(metrics(u).seconds)+'</td><td>'+num(metrics(u).lurks)+'</td><td>'+num(u.missedStreams)+'</td>')+(ranking&&['gifts','bits','subMonths','giftKnown','streams'].includes(rank)?'<td>'+num(metricValue(u,rank))+'</td>':'')+'<td><button class="mt-info" data-tr-person="'+esc(u.id)+'" aria-label="Informacje o '+esc(u.login)+'">ⓘ</button></td></tr>').join('')+'</tbody></table></div>'+(rows.length?'':'<div class="mt-empty">Brak wyników.</div>')+'<div class="mt-pager"><button data-tr-action="prev" '+(!page?'disabled':'')+'>‹ Poprzednia</button><span>Strona '+(page+1)+' z '+pages+'</span><button data-tr-action="next" '+(page+1===pages?'disabled':'')+'>Następna ›</button></div>';
+    target.querySelectorAll('[data-tr-person]').forEach(x=>x.onclick=()=>{detail=x.dataset.trPerson;paint();});
+    target.querySelectorAll('[data-tr-action]').forEach(x=>x.onclick=()=>{page+=x.dataset.trAction==='prev'?-1:1;drawUsers();});
+  }
+  function bind(){
+    root.querySelectorAll('[data-tr-tab]').forEach(x=>x.onclick=()=>{tab=x.dataset.trTab;page=0;search='';roleFilter='all';rank=tab==='lurkers'?'lurks':tab==='support'?'gifts':'messages';detail='';paint();});
+    root.querySelectorAll('[data-tr-person]').forEach(x=>x.onclick=()=>{detail=x.dataset.trPerson;paint();});
+    root.querySelector('[data-tr-search]')?.addEventListener('input',e=>{search=e.target.value;page=0;drawUsers();});
+    root.querySelector('[data-tr-role]')?.addEventListener('change',e=>{roleFilter=e.target.value;page=0;drawUsers();});
+    root.querySelector('[data-tr-rank]')?.addEventListener('change',e=>{rank=e.target.value;page=0;drawUsers();});
+    root.querySelector('[data-tr-period]')?.addEventListener('change',e=>{period=e.target.value;page=0;paint();});
+    root.querySelectorAll('[data-tr-action]').forEach(x=>{const action=x.dataset.trAction;if(['prev','next'].includes(action))return;x.onclick=async()=>{
+      if(action==='refresh')return load();
+      if(action==='sync')return change('/sync',{},'Polecenie wysłane. Raport pojawi się po odpowiedzi komputera.');
+      if(action==='toggle'){const enabled=!state.control.enabled;if(!enabled&&!confirm('Zatrzymać zbieranie danych? Transmisja z przerwanym pomiarem nie posłuży do alertów nieobecności.'))return;return change('/control',{enabled},'Ustawienie zapisane. Kolektor potwierdzi je przy następnym połączeniu.');}
+      if(action==='close-detail'){detail='';paint();}
+      if(action==='clear-exception')return change('/exception',{id:detail,until:'',disabled:false},'Usunięto wyjątek.');
+      if(action==='forget'&&confirm('Trwale usunąć statystyki tej osoby i wykluczyć ją z dalszego pomiaru?')){const id=detail;detail='';return change('/forget',{id},'Osoba wykluczona. Kopia lokalna zostanie usunięta przy następnym połączeniu bota.');}
+    };});
+    root.querySelector('[data-tr-exception]')?.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target);change('/exception',{id:detail,until:String(f.get('until')||''),disabled:f.has('disabled')},'Zapisano ustawienia alertów.');});
+  }
+  window.MattTracker={mount,unmount,reset,refreshBadge,alertCount:()=>alerts};
+})();
