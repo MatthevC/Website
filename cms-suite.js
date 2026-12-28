@@ -91,7 +91,9 @@
   let lastEventEditId = null;
   let linkResults = [];
   let alertCache = [];
-  let alertReadIds = new Set(), alertOwner = '', alertReadVersion = 0;
+  const ALERT_POLL_MS = 5 * 60 * 1000;
+  let alertsBuiltAt = 0, alertsRetryAfter = 0, alertsFailures = 0, alertsTask = null;
+  let alertReadIds = new Set(), alertOwner = '', alertReadVersion = 0, alertScopeVersion = 0;
   let alertReadReady = false, alertReadPending = null;
   let alertFilter = 'unread';
   const unreadAlerts = () => alertCache.filter(a=>!alertReadIds.has(a.id));
@@ -100,6 +102,7 @@
   function resetAlertOwner(owner) {
     if (owner === alertOwner) return;
     alertOwner=owner; alertReadIds=new Set(); alertCache=[]; alertReadReady=false; alertReadVersion++; alertReadPending=null;
+    alertsBuiltAt=0; alertsRetryAfter=0; alertsFailures=0; alertsTask=null; alertScopeVersion++;
   }
 
   async function loadAlertReads() {
@@ -559,6 +562,7 @@
   let inboxNewCount = 0;
   let inboxCountReady = false;
   let inboxCheckPending = false;
+  let inboxScopeVersion = 0;
   let inboxLastCheckAt = 0;
   const INBOX_POLL_MS = 5 * 60 * 1000;
   let trashLastCheckAt = 0;
@@ -601,17 +605,20 @@
   }
 
   async function refreshInboxBadge(force = false) {
-    if (document.hidden || inboxCheckPending) return;
-    if (!force && Date.now() - inboxLastCheckAt < INBOX_POLL_MS) return;
-    if (!isStaff() || !window.firebaseClient) {
+    if (!isStaff() || !window.firebaseClient || !(viewerIsAdmin() || has('cms.inbox.view'))) {
       inboxCountReady = false;
       inboxNewCount = 0;
       paintInboxBadges();
       return;
     }
+    if (document.hidden || inboxCheckPending) return;
+    if (!force && Date.now() - inboxLastCheckAt < INBOX_POLL_MS) return;
     inboxCheckPending = true;
+    inboxLastCheckAt = Date.now(); // Also throttle failed automatic requests.
+    const version=inboxScopeVersion;
     try {
       const {data} = await mattContactAdmin({action:'list'});
+      if(version!==inboxScopeVersion || !isStaff() || !(viewerIsAdmin() || has('cms.inbox.view')))return;
       inboxNewCount = (data||[]).filter(x=>['new','progress'].includes(x.status)&&!x.deleted_at).length;
       inboxCountReady = true;
       inboxLastCheckAt = Date.now();
@@ -842,12 +849,43 @@
     return data;
   }
 
-  async function buildAlerts() {
-    const alerts=[];
+  async function buildAlerts(force=false) {
+    if(!isStaff() || !has('cms.notifications.view')) return [];
     const owner=await userId();
     resetAlertOwner(owner);
+    if(!owner)return [];
+    if(alertsTask)return alertsTask;
+    if(!force && (Date.now()<alertsRetryAfter || (alertsBuiltAt && Date.now()-alertsBuiltAt<ALERT_POLL_MS)))return alertCache;
+    const version=alertScopeVersion;
+    const task=(async()=>{
+      try {
+        const rows=await collectAlerts(owner,version);
+        if(alertOwner===owner && version===alertScopeVersion){alertsBuiltAt=Date.now();alertsFailures=0;alertsRetryAfter=0;}
+        return rows;
+      } catch(error) {
+        if(alertOwner===owner && version===alertScopeVersion){
+          alertsFailures++;
+          alertsRetryAfter=Date.now()+Math.min(15*60*1000, 60*1000*2**Math.min(alertsFailures-1,4));
+        }
+        throw error;
+      }
+    })();
+    alertsTask=task;
+    try{return await task;}finally{if(alertsTask===task)alertsTask=null;}
+  }
+
+  async function collectAlerts(owner,version) {
+    const alerts=[];
     const readPromise=loadAlertReads().catch(()=>false);
-    const [events,workflow,trash,locks] = await Promise.all([fetchEvents().catch(()=>[]), getEventWorkflow(true), freshKey(KEYS.trash,[]), freshKey(KEYS.locks,{})]);
+    const cms=window.MattCMS;
+    const [events,workflow,trash,locks]=await Promise.all([
+      fetchEvents(),
+      (viewerIsAdmin() || any('events.edit','events.publish')) ? getEventWorkflow(true) : {},
+      (viewerIsAdmin() || has('cms.trash.view')) ? freshKey(KEYS.trash,[]) : [],
+      (viewerIsAdmin() || has('cms.locks.manage')) ? freshKey(KEYS.locks,{}) : {},
+      cms?.loadCachedKey?.('streamers'),
+      cms?.loadCachedKey?.(KEYS.maintenance)
+    ]);
     const now=Date.now();
     events.forEach(row=>{
       const meta=workflow[String(row.id)]||{};
@@ -880,7 +918,7 @@
     integrityResults.filter(x=>x.level==='high'||x.level==='warn').slice(0,12).forEach(x=>alerts.push({level:x.level,kind:'INTEGRALNOŚĆ',title:x.title,detail:x.detail||x.area}));
     const keyed=await Promise.all(alerts.map(async a=>({...a,id:await alertKey(a.key||[a.kind,a.title,a.detail])})));
     await readPromise;
-    if(alertOwner!==owner || await userId()!==owner || !isStaff() || !has('cms.notifications.view'))return [];
+    if(alertOwner!==owner || version!==alertScopeVersion || await userId()!==owner || !isStaff() || !has('cms.notifications.view'))return [];
     alertCache=[...new Map(keyed.map(a=>[a.id,a])).values()];
     return alertCache;
   }
@@ -1157,21 +1195,29 @@
   }
 
   async function renderAlerts(body) {
-    await buildAlerts();
+    let refreshError='';
+    try{await buildAlerts();}catch(e){refreshError='Nie udało się odświeżyć alertów. Pokazujemy ostatnie dostępne dane.';}
     const draw=()=>{
+      if(!body.isConnected || centerTab!=='alerts')return;
       const unread=unreadAlerts();
       const items=alertCache.filter(a=>alertFilter==='all'||(alertFilter==='read')===alertReadIds.has(a.id));
-      body.innerHTML=`<div class="matt-center-note"><strong>CENTRUM POWIADOMIEŃ</strong><p>Oznaczenie alertu jako przeczytany ukrywa jego licznik, ale nie usuwa ostrzeżenia ani danych.</p></div>
+      body.innerHTML=`<div class="matt-center-note"><strong>CENTRUM POWIADOMIEŃ</strong><p>Oznaczenie alertu jako przeczytany ukrywa jego licznik, ale nie usuwa ostrzeżenia ani danych. Automatyczna aktualizacja co 5 minut.</p><p role="status">${alertsBuiltAt?'Ostatnie odświeżenie: '+esc(fmt(alertsBuiltAt)):'Brak potwierdzonego odświeżenia.'}</p><button type="button" class="matt-alert-mark-all" data-alert-refresh>ODŚWIEŻ ALERTY</button>${refreshError?'<p class="matt-alert-error" role="status">'+esc(refreshError)+'</p>':''}</div>
         <div class="matt-alert-tools"><div class="matt-trash-filters" aria-label="Filtr alertów">${[['unread','Nieprzeczytane ('+unread.length+')'],['all','Wszystkie ('+alertCache.length+')'],['read','Przeczytane ('+(alertCache.length-unread.length)+')']].map(([id,label])=>`<button type="button" class="${alertFilter===id?'active':''}" data-alert-filter="${id}">${esc(label)}</button>`).join('')}</div>
         <button type="button" class="matt-alert-mark-all" data-alert-all ${!unread.length||!alertReadReady?'disabled':''}>✓ Oznacz wszystkie jako przeczytane</button></div>
         ${!alertReadReady?'<p class="matt-alert-error" role="status">Nie udało się pobrać statusów z Firebase. Odśwież zakładkę po sprawdzeniu połączenia i reguł.</p>':''}
-        <div class="matt-alert-list">${items.length?items.map((a,i)=>{const read=alertReadIds.has(a.id);return `<article class="${esc(a.level)}${read?' matt-alert-read':''}"><span>${esc(a.kind)}</span><div><strong>${esc(a.title)}</strong><p>${esc(a.detail)}</p><small class="matt-alert-state">${read?'✓ Przeczytany':'● Nowy'}</small></div><button type="button" data-alert-toggle="${i}" ${!alertReadReady?'disabled':''}>${read?'Oznacz jako nieprzeczytany':'✓ Oznacz jako przeczytany'}</button></article>`;}).join(''):'<div class="matt-center-empty"><strong>'+(alertCache.length?(alertFilter==='read'?'Brak przeczytanych alertów.':'Wszystkie alerty zostały przeczytane.'):'Brak aktywnych ostrzeżeń.')+'</strong></div>'}</div>`;
+        <div class="matt-alert-list">${items.length?items.map((a,i)=>{const read=alertReadIds.has(a.id);return `<article class="${esc(a.level)}${read?' matt-alert-read':''}"><span>${esc(a.kind)}</span><div><strong>${esc(a.title)}</strong><p>${esc(a.detail)}</p><small class="matt-alert-state">${read?'✓ Przeczytany':'● Nowy'}</small></div><button type="button" data-alert-toggle="${i}" ${!alertReadReady?'disabled':''}>${read?'Oznacz jako nieprzeczytany':'✓ Oznacz jako przeczytany'}</button></article>`;}).join(''):'<div class="matt-center-empty"><strong>'+(alertCache.length?(alertFilter==='read'?'Brak przeczytanych alertów.':'Wszystkie alerty zostały przeczytane.'):(alertsBuiltAt?'Brak aktywnych ostrzeżeń.':'Nie potwierdzono aktualnej listy alertów.'))+'</strong></div>'}</div>`;
       const change=async(ids,read)=>{
         body.querySelectorAll('button').forEach(b=>b.disabled=true);
         try{await setAlertReads(ids,read);draw();}
         catch(e){toast(e.message||'Nie udało się zapisać statusu alertu.','error');draw();}
       };
       $$('[data-alert-filter]',body).forEach(btn=>btn.onclick=()=>{alertFilter=btn.dataset.alertFilter;draw();});
+      $('[data-alert-refresh]',body).onclick=async()=>{
+        const btn=$('[data-alert-refresh]',body);btn.disabled=true;btn.textContent='ODŚWIEŻANIE…';
+        try{await buildAlerts(true);refreshError='';}
+        catch(e){refreshError='Nie udało się odświeżyć alertów. Pokazujemy ostatnie dostępne dane.';}
+        draw();paintToolbarNotificationCount();
+      };
       $('[data-alert-all]',body).onclick=()=>change(unread.map(a=>a.id),true);
       $$('[data-alert-toggle]',body).forEach(btn=>btn.onclick=()=>{const a=items[Number(btn.dataset.alertToggle)];if(a)change([a.id],!alertReadIds.has(a.id));});
     };
@@ -1403,7 +1449,7 @@
       notifyLinkPanel();
     }
     // A failed alert refresh must not leave the test disabled.
-    try{await buildAlerts();updateToolbarAlertBadge();}catch(_){}
+    try{await buildAlerts(true);updateToolbarAlertBadge();}catch(_){}
   }
 
   async function renderLinks(body) {
@@ -1740,9 +1786,9 @@
   async function updateToolbarAlertBadge(force=false) {
     if (!document.querySelector('[data-matt-suite-center]')) return;
     paintToolbarNotificationCount();
-    if (!has('cms.notifications.view') || alertRefreshPending || (!force && Date.now()-alertRefreshAt<30000)) return;
+    if (document.hidden || !isStaff() || !has('cms.notifications.view') || alertRefreshPending || (!force && Date.now()-alertRefreshAt<ALERT_POLL_MS)) return;
     alertRefreshPending=true;alertRefreshAt=Date.now();
-    try { await buildAlerts(); } catch (_) { } finally { alertRefreshPending=false; }
+    try { await buildAlerts(force); } catch (_) { } finally { alertRefreshPending=false; }
     paintToolbarNotificationCount();
   }
 
@@ -1842,7 +1888,8 @@
   function install() {
     installTaskBadgeStyle();
     window.addEventListener('matt-auth-change',()=>{if(centerTab==='register')closeCenter();});
-    window.setInterval(()=>{if(!document.hidden)updateToolbarAlertBadge(true);},30000);
+    // Cheap timer; actual Firestore reads are gated by ALERT_POLL_MS.
+    window.setInterval(()=>{if(!document.hidden)updateToolbarAlertBadge();},60000);
     purgeTrashOccasionally();
     document.addEventListener('click',trackEventOpenClicks,true);
     document.addEventListener('click',interceptDeletes,true);
@@ -1854,12 +1901,19 @@
     },50));
     window.addEventListener('matt-route-change',()=>setTimeout(enhanceDom,50));
     window.setInterval(refreshInboxBadge, INBOX_POLL_MS);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshInboxBadge();});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshInboxBadge();updateToolbarAlertBadge();}});
+    let lastAccessScope=null, accessSequence=0;
     window.addEventListener('matt-auth-change',async event=>{
-      if(event?.detail?.preview===true)return;
+      const sequence=++accessSequence;
       const owner=isStaff()?await userId().catch(()=>''):'';
-      resetAlertOwner(owner); alertRefreshAt=0; inboxLastCheckAt=0; inboxCountReady=false;
-      paintToolbarNotificationCount(); updateToolbarAlertBadge(true); setTimeout(()=>refreshInboxBadge(true),500);
+      if(sequence!==accessSequence)return;
+      const scope=JSON.stringify([owner, event?.detail?.role||'guest', !!event?.detail?.preview, [...(event?.detail?.permissions||[])].sort()]);
+      if(scope===lastAccessScope)return;
+      lastAccessScope=scope;
+      // Revoke previous private alert cache also for a changed role or preview.
+      resetAlertOwner(''); resetAlertOwner(owner);
+      alertRefreshAt=0; inboxLastCheckAt=0; inboxCountReady=false; inboxNewCount=0; inboxScopeVersion++;
+      paintToolbarNotificationCount(); updateToolbarAlertBadge(); setTimeout(()=>refreshInboxBadge(),500);
     });
     window.setTimeout(refreshInboxBadge,1500);
     document.addEventListener('DOMContentLoaded',()=>setTimeout(()=>{applyModeratorPreviewFromStorage();enhanceDom();},100));
@@ -1903,3 +1957,4 @@
 
   install();
 })();
+

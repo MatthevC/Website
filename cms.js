@@ -1,5 +1,22 @@
 (() => {
   const cache = new Map();
+  // Cache only in this page's memory; no privileged data is written to browser storage.
+  const fetchedAt = new Map(), pendingReads = new Map(), retries = new Map(), revisions = new Map();
+  const PUBLIC_TTL_MS = 3 * 60 * 1000, STAFF_TTL_MS = 60 * 1000;
+  let cacheEpoch = 0;
+  function invalidateKey(key) {
+    revisions.set(key, (revisions.get(key) || 0) + 1);
+    fetchedAt.delete(key); pendingReads.delete(key); retries.delete(key); deniedUntil.delete(key);
+  }
+  function clearCmsCache() {
+    cacheEpoch++;
+    cache.clear(); fetchedAt.clear(); pendingReads.clear(); retries.clear(); revisions.clear(); deniedUntil.clear();
+  }
+  function markFetched(key) {
+    fetchedAt.set(key, Date.now());
+    retries.delete(key);
+  }
+  function markAbsent(key) { cache.delete(key); markFetched(key); }
   // Keep old published VIP overrides in sync with the requested wording.
   const VIP_TEXT_OLD = 'Jesteś aktywnym subkrybentem lub inaczej finansujesz kanał.';
   const VIP_TEXT_NEW = 'Jesteś aktywnym subskrybentem lub wspierasz nas w inny sposób, przekazując Bitsy, donate’y lub boostując nasz serwer Discord.';
@@ -7,7 +24,7 @@
     if (/^page:(viewer\/vip|vip(?:\/how-to|\/benefits)?)$/.test(key) && data && typeof data === 'object' && !Array.isArray(data)) {
       data = Object.fromEntries(Object.entries(data).map(([id,value]) => [id, typeof value === 'string' ? value.replaceAll(VIP_TEXT_OLD,VIP_TEXT_NEW) : value]));
     }
-    cache.set(key,data);
+    cache.set(key,data); markFetched(key);
     return data;
   }
   let loadError = null;
@@ -48,25 +65,34 @@
     return tpl.innerHTML;
   }
 
-  // Odczyt pełnej kolekcji tylko dla administratora. Pozostałe sesje
-  // odczytują pojedyncze publiczne dokumenty, bez ujawniania danych kont.
+  // Automatic startup does not list the entire CMS collection, even for admins.
   const PUBLIC_CMS_KEYS = ['navigation','site_links','home_hero_image','commands','contact_topics','discord_channels','discord_join_preview','discord_join_bubbles','downloads_config','streamers','moderators','moderator_benefits','page_layout','page_layout:__global','reward_graphics','site_maintenance'];
-  const STAFF_CMS_KEYS = ['event_workflow'];
-  async function loadVisibleKeys() {
+  const CORE_CMS_KEYS = ['navigation','site_links','page_layout','page_layout:__global','site_maintenance'];
+  const canLoadWorkflow = () => window.currentUserRole === 'admin' ||
+    (window.currentUserRole === 'moderator' && (window.mattHasPermission?.('events.edit') || window.mattHasPermission?.('events.publish')));
+  function routeGlobalKeys(route) {
+    const keys = [...CORE_CMS_KEYS];
+    if (route === 'home') keys.push('home_hero_image');
+    if (route === 'commands' || route.endsWith('/commands')) keys.push('commands');
+    if (route === 'viewer/downloads' || route === 'downloads') keys.push('downloads_config');
+    if (route === 'viewer/rewards') keys.push('reward_graphics');
+    if (route === 'recommended' || route === 'streamers') keys.push('streamers');
+    if (route === 'moderator/team' || route === 'moderator/rules') keys.push('moderators');
+    if (route === 'moderator/benefits' || route === 'moderator/how-to') keys.push('moderator_benefits');
+    if (route === 'discord/channels') keys.push('discord_channels');
+    if (route === 'discord/join') keys.push('discord_join_preview','discord_join_bubbles');
+    if (route === 'contact') keys.push('contact_topics');
+    if (canLoadWorkflow() && (route === 'home' || route === 'events' || route.startsWith('events/'))) keys.push('event_workflow');
+    return keys;
+  }
+  function visibleKeys() {
     const role = window.currentUserRole || 'guest';
-    if (role === 'admin') {
-      const {data,error}=await firebaseClient.from('cms_data').select('key,data');
-      if(error) throw error;
-      (data||[]).forEach(row=>cacheData(row.key,row.data));
-      return;
-    }
-    const keys = role === 'moderator' ? [...PUBLIC_CMS_KEYS,...STAFF_CMS_KEYS] : PUBLIC_CMS_KEYS;
-    const results = await Promise.all(keys.map(async key => {
-      if ((deniedUntil.get(key)||0)>Date.now()) return;
-      const {data,error}=await firebaseClient.from('cms_data').select('key,data').eq('key',key).maybeSingle();
-      if(error) { warnOnce(key,error); return; }
-      if(data) cacheData(key,data.data); else cache.delete(key);
-    }));
+    return role === 'admin' || role === 'moderator'
+      ? [...PUBLIC_CMS_KEYS, ...(canLoadWorkflow() ? ['event_workflow'] : [])]
+      : CORE_CMS_KEYS;
+  }
+  async function loadVisibleKeys(force = false) {
+    await Promise.all(visibleKeys().map(key => force ? refreshKey(key) : loadCachedKey(key)));
   }
   async function loadAll() {
     try { await loadVisibleKeys(); }
@@ -74,17 +100,29 @@
   }
 
   const ready = loadAll();
-  // Retry CMS data after sign-in: public Firestore rules may not permit full collection listing.
+  let activeScope = 'guest', accessLoad = null;
+  // Permission changes and session switches invalidate all cached data and in-flight reads.
+  // Repeated auth events for the same access state do not reload the collection.
   window.addEventListener('matt-auth-change', event => {
-    deniedUntil.clear();
-    if (event?.detail?.role && event.detail.role !== 'guest') {
-      refreshAll().then(async ok => {
-        if (!ok) return;
-        const route = routeKey(String(window.MattRoute?.hash || '').split('?')[0]);
-        await loadRoute(route);
-        if (route === routeKey(String(window.MattRoute?.hash || '').split('?')[0])) window.MattCMS?.applyRoute?.(route);
-      });
-    }
+    const role = event?.detail?.role || 'guest';
+    const scope = role === 'guest' ? 'guest' : JSON.stringify([
+      role, window.currentUserProfile?.auth_user_id || window.currentUserProfile?.id || '',
+      !!event?.detail?.preview, [...(event?.detail?.permissions || [])].sort()
+    ]);
+    if (scope === activeScope) return;
+    activeScope = scope;
+    clearCmsCache();
+    const epoch = cacheEpoch;
+    // The app also re-renders on auth change; matching requests share the same promise.
+    const task = loadVisibleKeys();
+    accessLoad = task;
+    task.then(async () => {
+      if (accessLoad === task) accessLoad = null;
+      if (epoch !== cacheEpoch) return;
+      const route = routeKey(String(window.MattRoute?.hash || '').split('?')[0]);
+      await loadRoute(route);
+      if (epoch === cacheEpoch && route === routeKey(String(window.MattRoute?.hash || '').split('?')[0])) window.MattCMS?.applyRoute?.(route);
+    }).catch(error => { if (accessLoad === task) accessLoad = null; warnOnce('cms_data:auth',error); });
   });
 
   function get(key, fallback = null) {
@@ -93,38 +131,59 @@
 
   async function refreshKey(key) {
     if ((deniedUntil.get(key) || 0) > Date.now()) return get(key, null);
-    try {
-      const { data, error } = await firebaseClient.from('cms_data').select('key,data').eq('key', key).maybeSingle();
-      if (error) throw error;
-      deniedUntil.delete(key);
-      if (data) return cacheData(key,data.data);
-      cache.delete(key);
-      return null;
-    } catch (error) {
-      warnOnce(key, error);
-      return get(key, null);
-    }
+    if (pendingReads.has(key)) return pendingReads.get(key);
+    const epoch = cacheEpoch, revision = revisions.get(key) || 0;
+    const valid = () => cacheEpoch === epoch && (revisions.get(key) || 0) === revision;
+    const task = (async () => {
+      try {
+        const { data, error } = await firebaseClient.from('cms_data').select('key,data').eq('key', key).maybeSingle();
+        if (!valid()) return null;
+        if (error) throw error;
+        deniedUntil.delete(key);
+        if (data) return cacheData(key,data.data);
+        markAbsent(key);
+        return null;
+      } catch (error) {
+        if (!valid()) return null;
+        const failures = (retries.get(key)?.failures || 0) + 1;
+        retries.set(key, {failures, after: Date.now() + Math.min(600000, 30000 * 2 ** Math.min(failures - 1, 5))});
+        warnOnce(key, error);
+        return get(key, null);
+      }
+    })();
+    pendingReads.set(key,task);
+    try { return await task; }
+    finally { if (pendingReads.get(key) === task) pendingReads.delete(key); }
   }
 
-  // A page is stored in separate, public published documents. Do not list
-  // the CMS collection on viewer accounts. Load only the requested page.
+  function loadCachedKey(key) {
+    if (pendingReads.has(key)) return pendingReads.get(key);
+    const staff = ['admin','moderator'].includes(window.currentUserRole);
+    const ttl = staff || key === 'site_maintenance' ? STAFF_TTL_MS : PUBLIC_TTL_MS;
+    if ((fetchedAt.has(key) && Date.now() - fetchedAt.get(key) < ttl) || (retries.get(key)?.after || 0) > Date.now()) {
+      return Promise.resolve(get(key,null));
+    }
+    return refreshKey(key);
+  }
+
   async function loadRoute(path) {
+    if (accessLoad) await accessLoad;
     const route = routeKey(String(path || '').split('?')[0]);
     const prefixes = ['page','page_images','page_callouts','page_custom_callouts','page_decor_graphics','page_banner','page_layout','studio_blocks','studio_hidden_tiles'];
     if (route.startsWith('rules/')) prefixes.push('rules');
     if (route === 'viewer/rewards') prefixes.push('reward_graphics');
     if (window.mattHasPermission?.('page.text.edit')) prefixes.push('studio45_history');
-    // Fetch on navigation so changes published from another device are visible.
-    const keys = prefixes.map(prefix => prefix + ':' + route);
-    await Promise.all(keys.map(key => refreshKey(key)));
+    const keys = [...new Set([...routeGlobalKeys(route), ...prefixes.map(prefix => prefix + ':' + route)])];
+    // Missing documents are cached too. Visiting a recently viewed page costs no repeat requests.
+    await Promise.all(keys.map(loadCachedKey));
   }
 
   async function refreshAll() {
     try {
-      await loadVisibleKeys();
+      await loadVisibleKeys(true);
       return true;
     } catch(error) {
-      warnOnce('cms_data:list',error);
+      warnOnce('cms_data:refresh',error);
       return false;
     }
   }
@@ -178,6 +237,7 @@
 
   async function save(key, data, options = {}) {
     requireLoggedIn();
+    const epoch = cacheEpoch;
     // Firebase: legacy Supabase backup RPC is not available.
     // Do not block an authorized CMS write on an unrelated legacy backup operation.
     // Firestore security rules must enforce write access independently of this UI check.
@@ -186,16 +246,17 @@
     // Verify persisted data instead of reporting success based only on a write acknowledgement.
     const {data:stored,error:readError}=await firebaseClient.readCmsFromServer(key);
     if(readError || !stored || JSON.stringify(canonical(stored.data))!==JSON.stringify(canonical(data))) throw new Error('Zapis nie został potwierdzony przez ponowny odczyt Firestore. '+(readError?.message||''));
-    cacheData(key, stored.data);
+    if (epoch === cacheEpoch) { invalidateKey(key); cacheData(key, stored.data); }
     return data;
   }
 
   async function remove(key, options = {}) {
     requireLoggedIn();
+    const epoch = cacheEpoch;
     // Legacy backup RPC is unavailable on Firebase; deletion still requires Firestore authorization.
     const { error } = await firebaseClient.rpc('matt_cms_remove', { p_key: key });
     if (error) throw error;
-    cache.delete(key);
+    if (epoch === cacheEpoch) { invalidateKey(key); markAbsent(key); }
   }
 
   async function listBackups(type = null) {
@@ -1411,7 +1472,7 @@
   }
 
   window.MattCMS = {
-    ready, get, refreshKey, refreshAll, loadRoute, save, remove, createBackup, createManualBackup, listBackups, getBackup, deleteBackup, restoreBackup, restoreSnapshot,
+    ready, get, refreshKey, loadCachedKey, refreshAll, loadRoute, save, remove, createBackup, createManualBackup, listBackups, getBackup, deleteBackup, restoreBackup, restoreSnapshot,
     routeKey, escape: escapeHtml, sanitizeHtml, baseHtml,
     applyRoute, applyGlobal, applyStructured, applyTextOverrides, applyHiddenTiles, decorateEditable, editableElements,
     layoutElements, layoutParentKey, layoutElementLabel, layoutElementZone, applyPageLayout,
@@ -1423,3 +1484,4 @@
     get loadError() { return loadError; }
   };
 })();
+
