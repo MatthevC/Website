@@ -58,12 +58,34 @@
   function resetCategoryForStatus(s,status) {
     if(s.status!==status){s.status=status;s.category='';}
   }
+  function activeFilterCount(s) {
+    return Number(Boolean(s.category))+Number(Boolean(s.platform))+Number(s.sort!=='recent');
+  }
+  function setFilterMenu(s,open,restoreFocus=false) {
+    const panel=$(s.root,'[data-filter-panel]'),toggle=$(s.root,'[data-filter-toggle]');
+    if(!panel||!toggle)return;
+    const visible=Boolean(open&&s.ready&&authorized(s));
+    panel.hidden=!visible;
+    toggle.setAttribute('aria-expanded',String(visible));
+    if(!visible&&restoreFocus&&!toggle.disabled)toggle.focus({preventScroll:true});
+  }
   function syncCategoryFilter(s) {
     const panel=$(s.root,'[data-filter-panel]'),group=$(s.root,'[data-category-filters]');
     if(!panel||!group)return;
     const items=categoryFilters(s.rows,s.status);
     if(s.ready&&!items.some(c=>c.value===s.category))s.category='';
     panel.className='mr-filter-panel mr-'+s.status;
+    const toolbar=$(s.root,'[data-filter-toolbar]'),toggle=$(s.root,'[data-filter-toggle]');
+    const count=activeFilterCount(s);
+    toolbar.className='mr-filter-toolbar mr-'+s.status;
+    toggle.disabled=!s.ready;
+    toggle.classList.toggle('is-filtered',s.ready&&count>0);
+    toggle.setAttribute('aria-label',count?'Filtry i sortowanie: '+count+' zmienione ustawienia':'Filtry i sortowanie');
+    toggle.title=count?'Filtry i sortowanie ('+count+')':'Filtry i sortowanie';
+    const indicator=$(toggle,'[data-filter-count]');
+    indicator.textContent=String(count);
+    indicator.hidden=!s.ready||!count;
+    if(!s.ready)setFilterMenu(s,false);
     $(panel,'[data-category-title]').textContent=STATUS[s.status].label;
     const markup=items.map(c=>'<button class="mr-filter-chip" type="button" data-category-filter="'+esc(c.value)+'" aria-pressed="false"'+(!s.ready?' disabled':'')+'><span class="mr-filter-chip-label">'+esc(c.label)+'</span><span class="mr-filter-count">'+(s.ready?c.count:'—')+'</span></button>').join('');
     // Keep focus while selecting a chip; rebuild only when its data changes.
@@ -210,12 +232,16 @@
       '<div class="mr-tabs" role="group" aria-label="Listy osób">'+Object.entries(STATUS).map(([id,m])=>
         '<button class="mr-tab mr-'+id+'" type="button" data-list="'+id+'" aria-pressed="false"><span class="mr-tab-mark" aria-hidden="true">'+m.mark+'</span><span class="mr-tab-label">'+m.label+'</span><strong data-count="'+id+'">0</strong></button>').join('')+'</div>'+
       '<p class="mr-observation-hint" data-list-hint hidden>Osoby, którym warto się przyjrzeć z powodu dłuższej nieobecności, utraty zaufania lub sytuacji wymagającej wyjaśnienia. Obserwacja nie jest banem ani ostrzeżeniem.</p>'+
-      '<section class="mr-filter-panel" data-filter-panel aria-label="Filtry rejestru">'+
-      '<div class="mr-filter-header"><div><h4>Kategorie <span aria-hidden="true">/</span> <span data-category-title></span></h4></div><button class="mr-btn mr-reset-filters" type="button" data-reset-filters>Wyczyść filtry</button></div>'+
+      '<div class="mr-filter-toolbar" data-filter-toolbar>'+
+      '<label class="mr-search"><span aria-hidden="true">⌕</span><input type="search" data-search placeholder="Szukaj po nicku lub innym koncie…" aria-label="Szukaj po nicku lub innym koncie"></label>'+
+      '<button class="mr-btn mr-filter-toggle" type="button" data-filter-toggle aria-controls="mr-filter-popup" aria-expanded="false" aria-label="Filtry i sortowanie" title="Filtry i sortowanie"><span class="mr-filter-glyph" aria-hidden="true"><i></i><i></i><i></i></span><span class="mr-filter-indicator" data-filter-count hidden aria-hidden="true"></span></button>'+
+      '<section class="mr-filter-panel" id="mr-filter-popup" data-filter-panel aria-label="Filtry i sortowanie" hidden>'+
+      '<div class="mr-filter-header"><h4>Filtry i sortowanie</h4><button class="mr-icon-btn mr-filter-close" type="button" data-filter-close aria-label="Zamknij filtry" title="Zamknij filtry">×</button></div>'+
+      '<div class="mr-filter-category-heading"><strong>Kategoria</strong><span data-category-title></span></div>'+
       '<div class="mr-category-filters" role="group" aria-label="Kategorie bieżącej listy" data-category-filters></div>'+
-      '<div class="mr-controls"><label class="mr-control-field mr-search-field"><span>Szukaj osoby</span><span class="mr-search"><span aria-hidden="true">⌕</span><input type="search" data-search placeholder="Nick lub inne konto…" aria-label="Szukaj po nicku lub innym koncie"></span></label>'+
-      '<label class="mr-control-field"><span>Miejsce</span><select data-platform><option value="">Wszystkie miejsca</option>'+Object.entries(PLATFORM).map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label>'+
-      '<label class="mr-control-field"><span>Sortowanie</span><select data-sort><option value="recent">Ostatnio zmienione</option><option value="decision">Data decyzji</option><option value="nick">Nick A–Z</option></select></label></div></section>'+
+      '<div class="mr-controls"><label class="mr-control-field"><span>Miejsce</span><select data-platform><option value="">Wszystkie miejsca</option>'+Object.entries(PLATFORM).map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('')+'</select></label>'+
+      '<label class="mr-control-field"><span>Sortowanie</span><select data-sort><option value="recent">Ostatnio zmienione</option><option value="decision">Data decyzji</option><option value="nick">Nick A–Z</option></select></label></div>'+
+      '<div class="mr-filter-footer"><button class="mr-btn mr-reset-filters" type="button" data-reset-filters>Wyczyść filtry</button><button class="mr-btn mr-filter-done" type="button" data-filter-done>Gotowe</button></div></section></div>'+
       '<div class="mr-list-meta"><span data-result aria-live="polite"></span><span data-sync class="mr-muted" role="status">Ładowanie…</span></div>'+
       '<div data-records></div><div class="mr-pager" data-pages></div>'+
       '<p class="mr-footer">Rejestr nie wykonuje automatycznych banów ani odbanowań na Twitchu lub Discordzie. Zapisuj tylko informacje potrzebne moderacji.</p>'+
@@ -223,7 +249,21 @@
     $(s.root,'[data-search]').value=s.search;
     $(s.root,'[data-platform]').value=s.platform;
     $(s.root,'[data-sort]').value=s.sort;
-    s.root.querySelectorAll('[data-list]').forEach(btn=>btn.onclick=()=>{resetCategoryForStatus(s,btn.dataset.list);s.page=1;renderList(s);});
+    const panel=$(s.root,'[data-filter-panel]'),toggle=$(s.root,'[data-filter-toggle]'),register=$(s.root,'.mr-register');
+    toggle.onclick=()=>setFilterMenu(s,panel.hidden);
+    $(panel,'[data-filter-close]').onclick=()=>setFilterMenu(s,false,true);
+    $(panel,'[data-filter-done]').onclick=()=>setFilterMenu(s,false,true);
+    // Handlers are attached to the newly rendered register; removing it removes them too.
+    register.addEventListener('pointerdown',e=>{
+      if(!panel.hidden&&!panel.contains(e.target)&&!toggle.contains(e.target))setFilterMenu(s,false);
+    });
+    register.addEventListener('focusin',e=>{
+      if(!panel.hidden&&!panel.contains(e.target)&&!toggle.contains(e.target))setFilterMenu(s,false);
+    });
+    register.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!panel.hidden){e.preventDefault();e.stopPropagation();setFilterMenu(s,false,true);}
+    });
+    s.root.querySelectorAll('[data-list]').forEach(btn=>btn.onclick=()=>{setFilterMenu(s,false);resetCategoryForStatus(s,btn.dataset.list);s.page=1;renderList(s);});
     $(s.root,'[data-search]').oninput=e=>{s.search=e.target.value;s.page=1;renderList(s);};
     $(s.root,'[data-category-filters]').onclick=e=>{
       const button=e.target.closest('[data-category-filter]');
@@ -291,6 +331,7 @@
   function dialogFrame(s,title,subtitle,body,footer='') {
     const dialog=$(s.root,'.mr-dialog');
     if(!dialog||!authorized(s))return null;
+    setFilterMenu(s,false);
     s.detailVersion++;
     dialog.innerHTML='<div class="mr-dialog-head"><div><h3>'+esc(title)+'</h3>'+(subtitle?'<p>'+esc(subtitle)+'</p>':'')+'</div><button class="mr-icon-btn" type="button" data-close aria-label="Zamknij">×</button></div><div class="mr-dialog-body">'+body+'</div>'+
       (footer?'<div class="mr-dialog-foot">'+footer+'</div>':'');
