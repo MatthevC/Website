@@ -38,7 +38,7 @@
     catch(e){if(generation!==scope||!root)return;if(!state)root.innerHTML='<div class="mt-empty"><strong>Nie udało się otworzyć MATT TRACKER.</strong><p>'+esc(e.message)+'</p><button data-tr-action="refresh">Spróbuj ponownie</button></div>';else {updateSyncStatus();if(!quiet)feedback(e.message,true);}if(!state)root.querySelector('[data-tr-action]')?.addEventListener('click',()=>load());}
     finally{if(generation===scope)busy=false;}
   }
-  async function mount(el){unmount();root=el;tab='overview';period='all';search='';rank='messages';listPrefs={};filters={};draft={};filterOpen=false;direction='desc';rankMetric='watchtimeSeconds';page=0;root.innerHTML='<div class="mt-empty">Ładowanie MATT TRACKER…</div>';await load();if(root===el)timer=setInterval(()=>{if(!document.hidden&&!detail&&!syncTimer&&!filterOpen)load({quiet:true});},120000);}
+  async function mount(el){unmount();root=el;tab='overview';period='all';search='';rank='messages';supportView='active';listPrefs={};filters={};draft={};filterOpen=false;direction='desc';rankMetric='watchtimeSeconds';page=0;root.innerHTML='<div class="mt-empty">Ładowanie MATT TRACKER…</div>';await load();if(root===el)timer=setInterval(()=>{if(!document.hidden&&!detail&&!syncTimer&&!filterOpen)load({quiet:true});},120000);}
   async function change(path,data,message){
     if(busy||!root)return;
     const generation=scope;busy=true;feedback('Zapisywanie…');
@@ -143,7 +143,7 @@
   const roles=[['','Wszystkie'],['moderator','Moderator'],['vip','VIP'],['viewer','Widz']];
   const follows=[['','Wszyscy'],['yes','Obserwuje'],['no','Nie obserwuje'],['unknown','Brak danych']];
   const yesNo=[['','Wszystkie'],['yes','Tak'],['no','Nie'],['unknown','Brak danych']];
-  let listPrefs={},filters={},draft={},filterOpen=false,direction='desc',rankMetric='watchtimeSeconds';
+  let supportView='active',listPrefs={},filters={},draft={},filterOpen=false,direction='desc',rankMetric='watchtimeSeconds';
   const defaultSort=t=>({people:'watchtimeSeconds',lurkers:'lurks',staff:'lastSeen',support:'subActive',rankings:'metric',alerts:'days',streams:'start'}[t]||'messages');
   const currentMetric=()=>rankMetric==='metric'?'watchtimeSeconds':rankMetric;
   const sortLabel=k=>metricNames[k==='metric'?currentMetric():k]||k;
@@ -210,10 +210,10 @@
   }
   function supportNote(r){
     const current=r.subsFresh===true,ok=r.bitsStatus==='ok',version=state.status?.collectorVersion||r.collectorVersion||0,worker=state.workerVersion||0;
-    const updated=version>=7&&worker>=7;
-    let hint=(!updated?'<p class="mt-support-warning"><strong>Aktualizacja wymagana:</strong> '+(version<7?'kolektor nie potwierdził v7. Sprawdź plik tracker.py w folderze zadania MATT TRACKER i uruchom kolektor ponownie. ':'')+(worker<7?'Worker nie potwierdził v7. Podmień worker.mjs i kliknij Deploy.':'')+'</p>':'');
+    const updated=version>=8&&worker>=8;
+    let hint=(!updated?'<p class="mt-support-warning"><strong>Aktualizacja wymagana:</strong> '+(version<8?'kolektor nie potwierdził v8. Sprawdź plik tracker.py w folderze zadania MATT TRACKER i uruchom kolektor ponownie. ':'')+(worker<8?'Worker nie potwierdził v8. Podmień worker.mjs i kliknij Deploy.':'')+'</p>':'');
     if(updated&&(!current||!ok))hint+='<p class="mt-support-warning">Jeśli ponowna synchronizacja nie pomoże, uruchom Sprawdz-wsparcie.cmd na komputerze. '+(['auth','http401','http403'].includes(r.subsError)||['auth','http401','http403'].includes(r.bitsError)?'Sprawdź też uprawnienia Twitch do odczytu subskrypcji i Bitsów.':'')+'</p>';
-    return '<details class="mt-note"'+(current&&ok&&updated?'':' open')+'><summary><strong>Źródła wsparcia</strong> · '+(current&&ok?'Dane aktualne':'Wymagają sprawdzenia')+'</summary><div class="mt-source-grid"><div><strong>Subskrypcje</strong><small>'+esc(sourceState(r,'subs'))+'</small></div><div><strong>Bitsy</strong><small>'+esc(sourceState(r,'bits'))+'</small></div></div>'+hint+'<p>Suby: aktualna dostępna lista z Twitcha. Aktywne podarowane suby nie oznaczają wszystkich prezentów w historii. Bitsy łącznie: suma widocznych wpisów w rankingu Twitch z całej historii (do 100 pozycji). Nie jest to pełna suma kanału, jeśli ranking jest niepełny. Dane Trackera nie są dodawane ponownie.</p><p class="mt-support-version">Kolektor: '+(version?'v'+esc(version):'starsza wersja')+' · Worker: '+(worker?'v'+esc(worker):'starsza wersja')+'</p></details>';
+    return '<details class="mt-note"'+(current&&ok&&updated?'':' open')+'><summary><strong>Źródła wsparcia</strong> · '+(current&&ok?'Dane aktualne':'Wymagają sprawdzenia')+'</summary><div class="mt-source-grid"><div><strong>Subskrypcje</strong><small>'+esc(sourceState(r,'subs'))+'</small></div><div><strong>Bitsy</strong><small>'+esc(sourceState(r,'bits'))+'</small></div></div>'+hint+'<p>Suby: aktualna dostępna lista z Twitcha. Staż łączny odczytujemy z odznaki przy wiadomości, resubskrypcji lub CSV z Twitcha (Importuj-staz-subow.cmd). Pokazujemy ostatni znany odczyt, nie wyliczamy go z wieku konta. Brak danych nie oznacza zera. Aktywne podarowane suby nie oznaczają wszystkich prezentów w historii. Bitsy łącznie: suma widocznych wpisów w rankingu Twitch z całej historii (do 100 pozycji). Nie jest to pełna suma kanału, jeśli ranking jest niepełny. Dane Trackera nie są dodawane ponownie.</p><p class="mt-support-version">Kolektor: '+(version?'v'+esc(version):'starsza wersja')+' · Worker: '+(worker?'v'+esc(worker):'starsza wersja')+'</p></details>';
   }
   function supportCards(r,users,sum){
     const subCount=users.filter(u=>u.subActive===true).length;
@@ -230,7 +230,7 @@
   }
   function syncFeedback(){
     const r=state.report;
-    if(state.access?.support&&r&&(r.subsFresh!==true||r.bitsStatus!=='ok'||(r.collectorVersion||0)<7||(state.workerVersion||0)<7)){
+    if(state.access?.support&&r&&(r.subsFresh!==true||r.bitsStatus!=='ok'||(r.collectorVersion||0)<8||(state.workerVersion||0)<8)){
       feedback('Raport przesłany. Sprawdź status źródeł wsparcia w Przeglądzie lub Subskrypcjach i wsparciu.',true);
     }else feedback('Synchronizacja zakończona. Raport jest aktualny.');
   }
@@ -251,7 +251,9 @@
   }
   function listToolbar(){
     const n=activeCount();
-    return '<div class="mt-list-toolbar"><label class="mt-search"><span>Szukaj</span><input type="search" data-tr-search placeholder="'+(tab==='streams'?'Tytuł transmisji…':'Nick Twitch…')+'" value="'+esc(search)+'"></label><div class="mt-filter-square-wrap"><button type="button" data-tr-action="filters" class="mt-filter-square '+(n||filterOpen?'active':'')+'" title="Filtry i sortowanie" aria-label="Filtry i sortowanie'+(n?', aktywne: '+n:'')+'" aria-expanded="'+filterOpen+'"><span class="mt-filter-icon" aria-hidden="true"><i></i><i></i><i></i></span>'+(n?'<span class="mt-filter-count">'+n+'</span>':'')+'</button></div></div>'+filterPanel();
+    const users=allUsers(),active=users.filter(u=>u.subActive===true).length,all=users.filter(supportUser).length;
+    const supportSelector=tab==='support'?'<div class="mt-support-switch" role="group" aria-label="Zakres wsparcia"><button data-tr-support-view="active" aria-pressed="'+(supportView==='active')+'" class="'+(supportView==='active'?'active':'')+'">Aktywni subskrybenci <span>'+num(active)+'</span></button><button data-tr-support-view="all" aria-pressed="'+(supportView==='all')+'" class="'+(supportView==='all'?'active':'')+'">Całe wsparcie <span>'+num(all)+'</span></button></div>':'';
+    return supportSelector+'<div class="mt-list-toolbar"><label class="mt-search"><span>Szukaj</span><input type="search" data-tr-search placeholder="'+(tab==='streams'?'Tytuł transmisji…':'Nick Twitch…')+'" value="'+esc(search)+'"></label><div class="mt-filter-square-wrap"><button type="button" data-tr-action="filters" class="mt-filter-square '+(n||filterOpen?'active':'')+'" title="Filtry i sortowanie" aria-label="Filtry i sortowanie'+(n?', aktywne: '+n:'')+'" aria-expanded="'+filterOpen+'"><span class="mt-filter-icon" aria-hidden="true"><i></i><i></i><i></i></span>'+(n?'<span class="mt-filter-count">'+n+'</span>':'')+'</button></div></div>'+filterPanel();
   }
   function matchesFilters(u,groups){
     if(tab==='streams'){
@@ -281,7 +283,7 @@
     let rows=tab==='streams'?(state.report.streams||[]):tab==='alerts'?(state.alerts||[]).map(x=>({...users.find(u=>u.id===x.id),...x})):users;
     if(tab==='staff')rows=rows.filter(u=>['moderator','vip'].includes(u.role));
     if(tab==='lurkers')rows=rows.filter(u=>metrics(u).lurks>0);
-    if(tab==='support')rows=rows.filter(supportUser);
+    if(tab==='support')rows=rows.filter(u=>supportView==='active'?u.subActive===true:supportUser(u));
     if(tab==='rankings')rows=rows.filter(u=>metricValue(u,currentMetric())!=null);
     const groups=rangeGroups(),q=search.trim().toLocaleLowerCase('pl').replace(/^@/,'');
     rows=rows.filter(u=>(!q||String(tab==='streams'?u.title:(u.name||'')+' '+(u.login||'')).toLocaleLowerCase('pl').includes(q))&&matchesFilters(u,groups));
@@ -302,6 +304,8 @@
   function cellTime(u){return '<strong class="mt-value">'+esc(watchDuration(u.watchtimeSeconds))+'</strong><small>Tracker: '+esc(duration(metrics(u).seconds))+'</small>';}
   function cellFollow(u){return '<strong class="mt-value">'+esc(followAge(u))+'</strong>'+(u.isFollowing===true&&u.followedAt?'<small>'+esc(followDate(u))+'</small>':'');}
   function cellSub(u){return pill(u.subActive===true?'Aktywny':u.subActive===false?'Nieaktywny':'Nieznany',u.subActive?'good':'muted')+(u.subActive?'<small>'+esc((u.subTier?'Tier '+Number(u.subTier)/1000:'Poziom nieznany')+(u.subGifted===true?' · Podarowany':u.subGifted===false?' · Niepodarowany':''))+'</small>':'');}
+  function tenureSource(u){return {badge:'Odznaka czatu',resub:'Resubskrypcja',csv:'CSV Twitch'}[u.subMonthsSource]||'Wcześniejszy odczyt';}
+  function cellTenure(u){return u.subMonths==null?'<span class="mt-tenure-unknown" title="Twitch nie zwraca stażu na liście subskrypcji. Oczekiwanie na odznakę, resubskrypcję lub CSV.">Brak danych</span>':'<strong class="mt-value">'+esc(num(u.subMonths))+'</strong><small>'+esc(tenureSource(u))+'</small>';}
   function cellBits(u){return '<strong class="mt-value">'+esc(num(u.bitsKnown))+'</strong>'+(u.bitsRank!=null?'<small>Pozycja '+esc(num(u.bitsRank))+' w Twitch</small>':'<small>Brak danych z rankingu</small>')+'<small>Tracker: '+esc(num(metrics(u).bits))+'</small>';}
   function cellGifts(u){return '<strong class="mt-value">'+esc(num(u.activeGifts))+'</strong>'+'<small>Tracker: '+esc(num(metrics(u).gifts))+'</small><small>Znane łącznie: '+esc(num(u.giftKnown))+'</small>';}
   function columns(){
@@ -312,7 +316,7 @@
     if(tab==='streams')return [c('title','Transmisja',u=>esc(u.title||'Transmisja')),c('start','Rozpoczęcie',u=>esc(fmt(u.start))),c('end','Zakończenie',u=>esc(u.end?fmt(u.end):'W toku')),c('users','Osoby',u=>num(u.users)),c('lurks','Lurki',u=>num(u.lurks)),c('messages','Wiadomości',u=>num(u.messages)),c('complete','Pomiar',u=>pill(u.end?(u.complete?'Pełny':'Niepełny'):'W toku',u.complete?'good':'muted'))];
     if(tab==='alerts')return [...basic,seen,c('days','Dni nieobecności',u=>num(u.days)),c('missedStreams','Pominięte',u=>num(u.missedStreams)),info];
     if(tab==='rankings')return [c('position','Pozycja',u=>num(u.position)),...basic,c('metric',metricNames[currentMetric()],u=>'<strong>'+esc(valueLabel(u,currentMetric()))+'</strong>'),seen,info];
-    if(tab==='support')return [...basic,c('subActive','Sub',cellSub),c('subMonths','Staż (mies.)',u=>num(u.subMonths)),c('activeGifts','Aktywne gifty',cellGifts),c('bitsKnown','Bitsy łącznie',cellBits),info];
+    if(tab==='support')return [...basic,c('subActive','Sub',cellSub),c('subMonths','Staż (mies.)',cellTenure),c('activeGifts','Aktywne gifty',cellGifts),c('bitsKnown','Bitsy łącznie',cellBits),info];
     return [...basic,seen,c('lastMessage','Ostatnia wiadomość',u=>esc(fmt(u.lastMessage))),c('messages','Wiadomości',u=>num(metrics(u).messages)),c('watchtimeSeconds','Watchtime łącznie',cellTime),c('followAge','Followage',cellFollow),c('lurks','Lurki',u=>num(metrics(u).lurks)),c('missedStreams','Pominięte',u=>num(u.missedStreams)),info];
   }
   function drawRows(){
@@ -343,8 +347,10 @@
     if(sortKeys().includes(values.sort))rank=values.sort;
     if(['asc','desc'].includes(values.direction))direction=values.direction;
     delete values.period;delete values.sort;delete values.direction;delete values.rankMetric;
+    if(tab==='support'&&values.sub&&values.sub!=='yes')supportView='all';
     filters=Object.fromEntries(Object.entries(values).filter(([,v])=>v!==''));filterOpen=false;page=0;paint();
   }
+  function setSupportView(v){supportView=v==='all'?'all':'active';delete filters.sub;draft={};filterOpen=false;page=0;paint();}
   function clearFilters(){filters={};period='all';draft={period,sort:rank,direction,rankMetric};page=0;paint();}
   function switchTab(t){
     listPrefs[tab]={filters:{...filters},period,search,rank,direction,rankMetric};
@@ -354,7 +360,7 @@
   function drawDetail(u){
     const support=state.access.support,ex=state.control.exceptions?.[u.id]||{},staff=['moderator','vip'].includes(u.role);
     return '<div class="mt-detail" role="dialog" aria-label="Informacje o użytkowniku"><div class="mt-detail-inner"><header><div><h3>'+esc(u.name||u.login)+'</h3><span>@'+esc(u.login)+' · '+esc(role(u.role))+'</span></div><button data-tr-action="close-detail" aria-label="Zamknij szczegóły">×</button></header><div class="mt-feedback" role="status" data-tr-feedback></div><div class="mt-details-grid">'+[
-      ['Pierwsza wykryta obecność',fmt(u.firstSeen)],['Ostatnia wykryta obecność',fmt(u.lastSeen)],['Ostatnia wiadomość',fmt(u.lastMessage)],['Obecna ranga od wykrycia',fmt(u.roleSince)],['Dni od obecności',days(u)],['Pominięte transmisje z pełnym pomiarem',num(u.missedStreams)],['Wiadomości',num(metrics(u).messages)],['Czas na czacie (szac.)',duration(metrics(u).seconds)],['Watchtime (Streamer.bot)',watchDuration(u.watchtimeSeconds)],['Obserwuje od',followDate(u)],['Followage',followAge(u)],['Transmisje z wykryciem',num(metrics(u).streams)],['Transmisje bez wiadomości',num(metrics(u).lurks)],...(support?[['Subskrypcja',u.subActive==null?'Nieznana':u.subActive?'Aktywna '+(u.subTier||''):'Nieaktywna'],['Ujawniony staż suba',u.subMonths==null?'Nieznany':num(u.subMonths)+' mies.'],['Gifty zarejestrowane',num(metrics(u).gifts)],['Łączne gifty zgłoszone przez Twitch',num(u.giftKnown)],['Aktywne podarowane suby',num(u.activeGifts)],['Rodzaj suba',u.subGifted===true?'Podarowany':u.subGifted===false?'Niepodarowany':'Nieznany'],['Bitsy łącznie (Twitch)',num(u.bitsKnown)],['Pozycja w rankingu Bitsów',num(u.bitsRank)],['Bitsy zarejestrowane',num(metrics(u).bits)]]:[])
+      ['Pierwsza wykryta obecność',fmt(u.firstSeen)],['Ostatnia wykryta obecność',fmt(u.lastSeen)],['Ostatnia wiadomość',fmt(u.lastMessage)],['Obecna ranga od wykrycia',fmt(u.roleSince)],['Dni od obecności',days(u)],['Pominięte transmisje z pełnym pomiarem',num(u.missedStreams)],['Wiadomości',num(metrics(u).messages)],['Czas na czacie (szac.)',duration(metrics(u).seconds)],['Watchtime (Streamer.bot)',watchDuration(u.watchtimeSeconds)],['Obserwuje od',followDate(u)],['Followage',followAge(u)],['Transmisje z wykryciem',num(metrics(u).streams)],['Transmisje bez wiadomości',num(metrics(u).lurks)],...(support?[['Subskrypcja',u.subActive==null?'Nieznana':u.subActive?'Aktywna '+(u.subTier||''):'Nieaktywna'],['Ujawniony staż suba',u.subMonths==null?'Brak danych':num(u.subMonths)+' mies.'],['Źródło i data stażu',u.subMonths==null?'Brak odczytu':tenureSource(u)+(u.subMonthsAt?' · '+fmt(u.subMonthsAt):'')],['Ostatnia znana seria subskrypcji',u.subStreak==null?'Brak danych':num(u.subStreak)+' mies.'],['Gifty zarejestrowane',num(metrics(u).gifts)],['Łączne gifty zgłoszone przez Twitch',num(u.giftKnown)],['Aktywne podarowane suby',num(u.activeGifts)],['Rodzaj suba',u.subGifted===true?'Podarowany':u.subGifted===false?'Niepodarowany':'Nieznany'],['Bitsy łącznie (Twitch)',num(u.bitsKnown)],['Pozycja w rankingu Bitsów',num(u.bitsRank)],['Bitsy zarejestrowane',num(metrics(u).bits)]]:[])
       ].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
       (staff&&state.access.alerts?'<form data-tr-exception><h4>Alerty nieobecności</h4><label>Usprawiedliwienie do (włącznie)<input type="date" name="until" value="'+esc(ex.until||'')+'"></label><label class="mt-check"><input type="checkbox" name="disabled" '+(ex.disabled?'checked':'')+'> Wyłącz alerty dla tej osoby</label><p>Nie zmienia rangi ani zarejestrowanej aktywności.</p><button class="mt-primary" type="submit">Zapisz ustawienia</button><button type="button" data-tr-action="clear-exception">Usuń wyjątek</button></form>':'')+
       (state.access.admin?'<button class="mt-danger" data-tr-action="forget">Usuń i wyklucz dane z pomiaru</button>':'')+'</div></div>';
@@ -390,6 +396,7 @@
   }
   function renderAlerts(list){return list.length?'<div class="mt-alerts">'+list.map(x=>'<button class="mt-alert" data-tr-person="'+esc(x.id)+'"><span class="mt-alert-icon">!</span><span><strong>'+esc(x.name||x.login)+'</strong><small>'+esc(role(x.role))+' · '+num(x.missedStreams)+' pominiętych transmisji · '+num(x.days)+' dni od punktu odniesienia</small></span><span>Informacje ›</span></button>').join('')+'</div>':'<div class="mt-empty">Brak aktywnych alertów.</div>';}
   function bind(){
+    root.querySelectorAll('[data-tr-support-view]').forEach(x=>x.onclick=()=>setSupportView(x.dataset.trSupportView));
     root.querySelectorAll('[data-tr-tab]').forEach(x=>x.onclick=()=>switchTab(x.dataset.trTab));
     root.querySelectorAll('[data-tr-person]').forEach(x=>x.onclick=()=>{detail=x.dataset.trPerson;paint();});
     root.querySelector('[data-tr-search]')?.addEventListener('input',e=>{search=e.target.value;page=0;drawRows();});

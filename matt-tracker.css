@@ -48,3 +48,10 @@
 .mt .mt-support-warning{color:#f4c572}
 .mt .mt-support-version{font-size:11px;color:#a6a7b0}
 @media(max-width:650px){.mt .mt-card strong{font-size:19px}}
+
+/* v8: explicit subscriber roster, separate from general support */
+.mt-support-switch{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
+.mt .mt-support-switch button{display:inline-flex;align-items:center;gap:9px;white-space:normal;text-align:left;min-width:0}
+.mt .mt-support-switch button.active{border-color:#b95868;background:rgba(220,70,95,.12);color:#fff}
+.mt .mt-support-switch button span{font-size:.82em;opacity:.85;white-space:nowrap}
+.mt-tenure-unknown{color:#a7a5ae;font-size:.85em}
