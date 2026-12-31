@@ -1,0 +1,27 @@
+.mc-overlay{position:fixed;inset:0;z-index:2147482000;background:#111216;color:#f4f4f6;overflow:auto;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+.mc-overlay *{box-sizing:border-box}
+.mc-shell{max-width:1180px;margin:auto;padding:28px 24px 70px}
+.mc-header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border-bottom:1px solid #37343b;padding:0 0 20px}
+.mc-brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#f5f5f7}.mc-brand .mc-mark{font-size:30px;font-weight:900;color:#f45e47;letter-spacing:-1px}.mc-brand h1{letter-spacing:.07em;font-size:17px}.mc-brand small{color:#a7a5ad}
+.mc-section{border:1px solid #35343b;background:#1a1b21;border-radius:14px;padding:22px;margin-top:18px}
+.mc-section h2{color:#fff;font-size:21px;margin:0 0 16px}.mc-section p{margin:8px 0;color:#d2d1d7}.mc-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mc-button{background:#33343d;color:#fff;border:1px solid #474852;font:600 14px/1.3 "Segoe UI",system-ui,sans-serif;cursor:pointer;border-radius:8px;min-height:40px;padding:9px 14px;text-decoration:none}
+.mc-button:hover{background:#42444f}.mc-button:focus-visible,.mc-input:focus-visible{outline:2px solid #ffab8b;outline-offset:3px}.mc-button.primary{background:#d54834;border-color:#ef644c}.mc-button.primary:hover{background:#ee5c44}.mc-button.danger{background:#42252b;color:#ffc6bd;border-color:#6e3a40}
+.mc-profile{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.mc-profile strong{font-size:17px;overflow-wrap:anywhere}
+.mc-pill{font-size:12px;font-weight:700;color:#e3e3e6;background:#3b3c45;border-radius:99px;padding:4px 11px}.mc-pill.active{color:#9df0af;background:#1e402e}.mc-pill.blocked{color:#ffb5a6;background:#4b2229}.mc-pill.pending{color:#ffdc95;background:#493a22}
+.mc-confirm{margin-top:16px;padding:16px;border:1px solid #684330;border-radius:9px;background:#282127}
+.mc-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:10px}.mc-metric{background:#23242b;border-radius:10px;padding:17px 14px;display:flex;flex-direction:column;gap:4px}.mc-metric strong{font-size:26px;font-variant-numeric:tabular-nums;color:#f3f3f7}.mc-metric span{color:#b4b3bb;font-size:12px}
+.mc-input{padding:10px 12px;background:#14151a;color:#fff;border:1px solid #3b3d47;border-radius:8px;width:100%;margin:12px 0;font:inherit}
+.mc-member{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:15px 0;border-bottom:1px solid #34353d}.mc-member:last-child{border-bottom:0}.mc-member-info{min-width:0}.mc-member-info p{overflow-wrap:anywhere}
+.mc-member-info .mc-muted,.mc-section .mc-muted{color:#a2a3ae;font-size:12px}.mc-overlay .mc-error{color:#ffb2a5}.mc-overlay .mc-success,.mc-linked{color:#9be2ae;font-weight:600}.mc-feedback{padding:12px 0 0;min-height:28px;color:#c7c7ce}.mc-events{border-top:1px solid #35343b;padding-top:12px;margin-top:20px}.mc-events summary{cursor:pointer;color:#d8d8dc}.mc-reopen{position:fixed;right:18px;bottom:18px;z-index:2147482001}
+@media(max-width:700px){.mc-shell{padding:18px 12px}.mc-section{padding:17px 13px}.mc-member{align-items:flex-start;flex-direction:column}.mc-brand h1{font-size:14px}.mc-brand .mc-mark{font-size:26px}}
+
+.mc-open{overflow:hidden!important}
+.mc-overlay{color-scheme:dark;overscroll-behavior:contain}
+.mc-overlay .mc-brand h1{margin:0;padding:0;line-height:1.2;font-family:inherit;font-weight:800;text-transform:none;color:#f5f5f7}
+.mc-overlay .mc-pilot{font-size:13px;color:#c3b4b1;padding:13px 15px;background:#231d20;border-left:3px solid #d54834;border-radius:6px;margin:17px 0 0}
+.mc-overlay .mc-section{max-width:none;min-width:0;margin-inline:0;text-align:left}
+.mc-overlay .mc-button,.mc-reopen{font-family:"Segoe UI",system-ui,sans-serif;letter-spacing:normal;text-transform:none;white-space:normal}
+.mc-overlay .mc-member-info{flex:1}
+.mc-reopen{max-width:calc(100vw - 36px)}
+@media(max-width:480px){.mc-overlay .mc-header{align-items:flex-start}.mc-overlay .mc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.mc-overlay .mc-actions{max-width:100%}.mc-overlay .mc-button{min-height:44px}}
