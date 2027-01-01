@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const COLLECTION='site_partners', SEED_ID='kinguin', MAX_IMAGE=235000;
-const STYLE=new URL('partners.css?v=20261223-partners-public-v3',document.baseURI).href;
+const STYLE=new URL('partners.css?v=20270101-no-flash-v1',document.baseURI).href;
 const DEFAULT={
   id:SEED_ID, virtual:true, revision:null, name:'Kinguin',
   description:'Kinguin to platforma, na której znajdziesz gry, DLC, dodatki, subskrypcje i doładowania w atrakcyjnych cenach, często znacznie niższych niż w oficjalnych sklepach.',
@@ -36,7 +36,7 @@ function normalize(id,v){
 const dataFields=r=>({name:r.name,description:r.description,offer:r.offer,code:r.code,url:r.url,idle:r.idle,expanded:r.expanded,order:r.order,visible:r.visible,revision:uuid()});
 let records=new Map(),api=null,unsubscribe=null,subGeneration=0,connection='idle',readError='',hasServerData=false,publicHost=null;
 let managerHost=null,dialog=null,managerRoot=null,view='list',busy=false,dirty=false,previewMode=false,notice='',noticeError=false;
-let toastTimer=null,accessIdentity=null;
+let toastTimer=null,accessIdentity=null,publicState=null,managerStyleReady=null;
 const menuBtn=document.getElementById('managePartnersBtn');
 function canManage(){
   const p=window.currentUserProfile;
@@ -50,8 +50,29 @@ function allPartners(){
   for(const [id,value] of records){const r=normalize(id,value);if(r)out.push(r);}
   return out.sort((a,b)=>a.order-b.order||a.name.localeCompare(b.name,'pl')||a.id.localeCompare(b.id));
 }
-function attachStyle(root){
-  const link=document.createElement('link');link.rel='stylesheet';link.href=STYLE;root.append(link);
+let styleRequest=null;
+async function attachStyle(root){
+  // Pobieramy arkusz raz dla obu widoków i osadzamy gotowy CSS bezpośrednio
+  // w Shadow DOM. Ponowne zamontowanie tego samego hosta nie odpina arkusza link.
+  if(!styleRequest){
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),12000);
+    styleRequest=fetch(STYLE,{credentials:'same-origin',signal:controller.signal})
+      .then(async response=>{
+        if(!response.ok)throw new Error('HTTP '+response.status);
+        const css=await response.text();
+        if(!css.trim())throw new Error('Pusty arkusz stylów.');
+        return css;
+      }).catch(()=>{styleRequest=null;return null;}).finally(()=>clearTimeout(timer));
+  }
+  const css=await styleRequest;
+  if(css===null)return false;
+  try{
+    const style=document.createElement('style');style.textContent=css;root.prepend(style);
+    // W razie restrykcyjnego CSP zablokowany arkusz nie może odsłonić surowego HTML.
+    if(!style.sheet){style.remove();styleRequest=null;return false;}
+    return true;
+  }catch{styleRequest=null;return false;}
 }
 function wireImages(root){
   root.querySelectorAll('img[data-mp-image]').forEach(img=>{
@@ -73,9 +94,9 @@ function wireImages(root){
   });
 }
 function publicCard(r,i){
-  return `<article class="mp-card" data-open="false">
+  return `<article class="mp-card" data-mp-id="${esc(r.id)}" data-open="false">
     <a class="mp-link" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer sponsored" aria-label="${esc([r.name,r.offer,'Otwórz stronę partnera w nowej karcie'].filter(Boolean).join('. '))}">
-      <span class="mp-media"${r.idle===DEFAULT.idle&&r.expanded===DEFAULT.expanded?' style="--mp-rest-ratio:1;--mp-expanded-ratio:1.91223155929"':''}><span class="mp-fallback" aria-hidden="true">${esc(r.name)}</span><img class="mp-rest" src="${esc(r.idle)}" alt="" data-mp-image loading="lazy" decoding="async"><img class="mp-expanded" src="${esc(r.expanded)}" alt="" data-mp-image data-fallback="${esc(r.idle)}" loading="eager" decoding="async"></span>
+      <span class="mp-media"${r.idle===DEFAULT.idle&&r.expanded===DEFAULT.expanded?' style="--mp-rest-ratio:1;--mp-expanded-ratio:1.91223155929"':''}><span class="mp-fallback" aria-hidden="true">${esc(r.name)}</span><img class="mp-rest" src="${esc(r.idle)}" alt="" data-mp-image data-mp-ready="pending" loading="eager" decoding="async"><img class="mp-expanded" src="${esc(r.expanded)}" alt="" data-mp-image data-mp-ready="pending" data-fallback="${esc(r.idle)}" loading="eager" decoding="async"></span>
       <span class="mp-footer"><span>${esc(r.name)}</span><span aria-hidden="true">↗</span></span>
     </a>
     <div class="mp-details" id="mp-details-${i}"><div><div class="mp-detail-inner">
@@ -115,35 +136,118 @@ async function handleCopy(e,root,button){
   const copied=await copyCode(code,button);
   showCopyToast(root,copied?'Skopiowałeś kodzik do schowka':'Nie udało się skopiować kodu. Kod: '+code,!copied);
 }
+// Przygotowanie obrazów odbywa się w ukrytym, już wystylizowanym widoku.
+// Czas oczekiwania jest ograniczony: wolny/zepsuty plik nie blokuje strony.
+async function preparePublicImages(section){
+  let lockRatios=false;
+  const images=[...section.querySelectorAll('img[data-mp-image]')];
+  const tasks=images.map(async img=>{
+    const fit=()=>{
+      if(lockRatios||!img.naturalWidth||!img.naturalHeight)return;
+      const key=img.classList.contains('mp-expanded')?'--mp-expanded-ratio':'--mp-rest-ratio';
+      img.closest('.mp-media')?.style.setProperty(key,String(img.naturalWidth/img.naturalHeight));
+    };
+    const decode=async()=>{
+      if(typeof img.decode==='function'){await img.decode();return;}
+      if(img.complete){if(img.naturalWidth)return;throw new Error('Nie udało się wczytać obrazu.');}
+      await new Promise((resolve,reject)=>{
+        img.addEventListener('load',resolve,{once:true});img.addEventListener('error',reject,{once:true});
+      });
+    };
+    try{await decode();}
+    catch{
+      const backup=img.dataset.fallback;
+      if(backup&&img.getAttribute('src')!==backup){
+        img.src=backup;
+        try{await decode();}catch{img.hidden=true;img.dataset.mpReady='error';return;}
+      }else{img.hidden=true;img.dataset.mpReady='error';return;}
+    }
+    fit();img.dataset.mpReady='ready';
+  });
+  let timer;
+  await Promise.race([Promise.all(tasks),new Promise(resolve=>{timer=setTimeout(resolve,2500);})]);
+  clearTimeout(timer);
+  // Po pokazaniu widoku spóźniona grafika może się wyświetlić, lecz nie zmieni układu.
+  lockRatios=true;
+}
+function makePublicLoader(){
+  const loader=document.createElement('div');loader.className='matt-partners-loading';
+  loader.setAttribute('role','status');loader.textContent='Wczytywanie współprac…';return loader;
+}
+function syncPublicManage(section){
+  const side=$(section,'.mp-side');if(!side)return;
+  const existing=$(side,'[data-mp-manage]');
+  if(!canManage()){existing?.remove();return;}
+  if(existing)return;
+  const button=document.createElement('button');button.className='mp-button';button.type='button';
+  button.dataset.mpManage='';button.textContent='Zarządzaj współpracami';
+  button.addEventListener('click',openManager);side.append(button);
+}
+function showPublicLoading(state){
+  state.host.hidden=true;
+  state.host.style.setProperty('display','none','important');
+  state.loader.hidden=false;
+}
+function showPublicSection(state,section){
+  syncPublicManage(section);
+  const old=$(state.root,'.mp-section');if(old)old.replaceWith(section);else state.root.prepend(section);
+  state.host.hidden=false;state.host.style.removeProperty('display');state.loader.hidden=true;
+}
 function renderPublic(){
-  if(!publicHost?.isConnected)return;
-  const root=publicHost.shadowRoot,section=$(root,'.mp-section'),manage=canManage();
+  const state=publicState;
+  if(!state?.host.isConnected||!state.styleReady)return;
   const partners=hasServerData?allPartners().filter(r=>r.visible):[];
-  publicHost.hidden=false;
-  section.innerHTML=`<div class="mp-heading"><div class="mp-heading-copy"><h1>Współprace</h1><p>Sprawdź partnerów kanału i przygotowane dla Ciebie oferty.</p></div><div class="mp-side">${partners.length?'<span class="mp-disclosure">Linki reklamowe</span>':''}${manage?'<button class="mp-button" type="button" data-mp-manage>Zarządzaj współpracami</button>':''}</div></div>
-    ${partners.length?`<div class="mp-grid">${partners.map(publicCard).join('')}</div>`:`<p class="mp-empty" role="status">${connection==='error'?'Nie udało się wczytać współprac. <button class="mp-button mp-retry" type="button" data-mp-public-retry>Spróbuj ponownie</button>':hasServerData?'Obecnie nie ma aktywnych współprac.':'Wczytywanie współprac…'}</p>`}`;
-  $(root,'[data-mp-manage]')?.addEventListener('click',openManager);
-  $(root,'[data-mp-public-retry]')?.addEventListener('click',()=>start(true));
-  root.querySelectorAll('[data-mp-copy]').forEach(button=>button.addEventListener('click',e=>handleCopy(e,root,button)));
-  root.querySelectorAll('.mp-toggle').forEach(button=>button.addEventListener('click',()=>{
-    const card=button.closest('.mp-card'),opened=card.dataset.open==='true';
-    card.dataset.open=String(!opened);
-    button.setAttribute('aria-expanded',String(!opened));
-    button.textContent=opened?'Pokaż ofertę ⌄':'Zwiń ofertę ⌃';
-  }));
-  wireImages(root);
+  // Rewizje zmieniają się przy każdym zapisie; same metadane Firestore nie przebudowują kart.
+  const key=JSON.stringify([hasServerData?'ready':connection==='error'?'error':'loading',partners.map(r=>[r.id,r.revision])]);
+  const current=$(state.root,'.mp-section');
+  if(current)syncPublicManage(current);
+  if(state.requestedKey===key)return;
+  state.requestedKey=key;const sequence=++state.sequence;
+  if(!hasServerData&&connection!=='error'){
+    showPublicLoading(state);current?.remove();return;
+  }
+  const section=document.createElement('section');section.className='mp-section';section.setAttribute('aria-label','Współprace');
+  section.innerHTML=`<div class="mp-heading"><div class="mp-heading-copy"><h1>Współprace</h1><p>Sprawdź partnerów kanału i przygotowane dla Ciebie oferty.</p></div><div class="mp-side">${partners.length?'<span class="mp-disclosure">Linki reklamowe</span>':''}</div></div>
+    ${partners.length?`<div class="mp-grid">${partners.map(publicCard).join('')}</div>`:`<p class="mp-empty" role="status">${connection==='error'?'Nie udało się wczytać współprac. <button class="mp-button mp-retry" type="button" data-mp-public-retry>Spróbuj ponownie</button>':'Obecnie nie ma aktywnych współprac.'}</p>`}`;
+  $(section,'[data-mp-public-retry]')?.addEventListener('click',()=>start(true));
+  section.querySelectorAll('[data-mp-copy]').forEach(button=>button.addEventListener('click',e=>handleCopy(e,state.root,button)));
+  const opened=new Set([...state.root.querySelectorAll('.mp-card[data-open="true"]')].map(card=>card.dataset.mpId));
+  section.querySelectorAll('.mp-toggle').forEach(button=>{
+    const card=button.closest('.mp-card');
+    const toggle=open=>{card.dataset.open=String(open);button.setAttribute('aria-expanded',String(open));button.textContent=open?'Zwiń ofertę ⌃':'Pokaż ofertę ⌄';};
+    if(opened.has(card.dataset.mpId))toggle(true);
+    button.addEventListener('click',()=>toggle(card.dataset.open!=='true'));
+  });
+  const commit=()=>{
+    if(publicState!==state||!state.host.isConnected||sequence!==state.sequence)return;
+    showPublicSection(state,section);
+  };
+  if(!partners.length){commit();return;}
+  // Nie pokazujemy starych ofert po ich usunięciu/ukryciu; nowe karty czekają poza DOM.
+  showPublicLoading(state);
+  preparePublicImages(section).then(commit,commit);
 }
 function mount(){
   const target=document.getElementById('app')?.querySelector('#matt-partners-page');
-  if(!target){publicHost=null;return;}
+  if(!target){publicHost=null;publicState=null;return;}
   if(publicHost?.isConnected&&publicHost.parentElement===target)return;
   // Moduł montujemy wyłącznie w podstronie /partners. Brak wstawiania na START.
-  publicHost=document.createElement('matt-partners');publicHost.hidden=true;
-  const root=publicHost.attachShadow({mode:'open'});attachStyle(root);
-  const section=document.createElement('section');section.className='mp-section';section.setAttribute('aria-label','Współprace');root.append(section);
+  const loader=$(target,'.matt-partners-loading')||makePublicLoader();
+  if(!loader.isConnected)target.append(loader);
+  const host=document.createElement('matt-partners');host.hidden=true;host.style.setProperty('display','none','important');
+  const root=host.attachShadow({mode:'open'});
   const toast=document.createElement('div');toast.className='mp-copy-toast';toast.setAttribute('role','status');toast.setAttribute('aria-live','polite');toast.setAttribute('aria-atomic','true');root.append(toast);
-  target.append(publicHost);
-  renderPublic();start(connection==='error');
+  const state={host,root,loader,styleReady:false,requestedKey:null,sequence:0};
+  publicHost=host;publicState=state;target.append(host);
+  attachStyle(root).then(ok=>{
+    if(publicState!==state||!host.isConnected)return;
+    if(ok){state.styleReady=true;renderPublic();return;}
+    loader.textContent='Nie udało się wczytać wyglądu współprac. ';
+    const retry=document.createElement('button');retry.type='button';retry.textContent='Spróbuj ponownie';
+    retry.addEventListener('click',()=>{host.remove();loader.remove();publicState=null;publicHost=null;mount();});
+    loader.append(retry);
+  });
+  start(connection==='error');
 }
 function update(){
   renderPublic();
@@ -204,7 +308,7 @@ function closeManager(){
 }
 function ensureManager(){
   if(dialog)return;
-  managerHost=document.createElement('matt-partners-manager');managerRoot=managerHost.attachShadow({mode:'open'});attachStyle(managerRoot);
+  managerHost=document.createElement('matt-partners-manager');managerRoot=managerHost.attachShadow({mode:'open'});managerHost.hidden=true;managerHost.style.setProperty('display','none','important');managerStyleReady=attachStyle(managerRoot);
   dialog=document.createElement('dialog');dialog.className='mp-dialog';dialog.setAttribute('aria-labelledby','mp-dialog-title');
   dialog.innerHTML=`<header class="mp-dialog-head"><div><h2 id="mp-dialog-title">Współprace</h2><p>Zarządzaj partnerami kanału, grafikami i kodami rabatowymi.</p></div><button class="mp-button mp-close" type="button" aria-label="Zamknij">×</button></header><div class="mp-body"><p class="mp-status" role="status" aria-live="polite"></p><div data-mp-view></div></div>`;
   managerRoot.append(dialog);document.body.append(managerHost);
@@ -213,9 +317,13 @@ function ensureManager(){
   dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeManager();}});
   dialog.addEventListener('close',()=>{dirty=false;view='list';});
 }
-function openManager(){
+async function openManager(){
   if(!canManage())return;
   ensureManager();
+  const host=managerHost,ready=await managerStyleReady;
+  if(host!==managerHost||!canManage()||dialog?.open)return;
+  if(!ready){host.remove();managerHost=null;managerRoot=null;dialog=null;managerStyleReady=null;alert('Nie udało się wczytać wyglądu panelu współprac. Spróbuj ponownie.');return;}
+  host.hidden=false;host.style.removeProperty('display');
   view='list';dirty=false;status();dialog.showModal();drawList();start(connection==='error');
 }
 function setBusy(next){

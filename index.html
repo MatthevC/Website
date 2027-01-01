@@ -15,6 +15,12 @@
 /* Prevent the empty first route from pulling the footer into view. */
 #app:empty{min-height:calc(100vh - 128px)}
 #app{transition:none}
+/* Krytyczny styl dostępny natychmiast, również przed załadowaniem modułu współprac. */
+#matt-partners-page{min-height:48vh}
+#matt-partners-page .matt-partners-loading{box-sizing:border-box;min-height:48vh;margin-bottom:52px;color:#a6a6a6;padding:14px 0;font:500 14px/1.5 "Space Grotesk",Arial,sans-serif}
+#matt-partners-page .matt-partners-loading[hidden],matt-partners[hidden],matt-partners-manager[hidden]{display:none!important}
+#matt-partners-page .matt-partners-loading button{font:inherit;color:#eee;background:#222227;border:1px solid #48484f;border-radius:9px;padding:8px 12px;cursor:pointer}
+@media(max-width:600px){#matt-partners-page .matt-partners-loading{margin-bottom:36px}}
 /* MATT KONTAKT 2.3 — licznik nowych wniosków */
 .matt-inbox-notification{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 5px;margin-left:7px;border-radius:99px;background:#ed303a;color:#fff;font-size:11px;font-weight:900;line-height:1;box-shadow:0 0 0 2px #161013;vertical-align:middle}
 .matt-inbox-notification[hidden]{display:none!important}
@@ -265,7 +271,7 @@
 <script src="dbd.js?v=clean-1"></script>
 <link rel="stylesheet" href="phasmophobia.css?v=1">
 <script src="phasmophobia.js?v=clean-1"></script>
-<script src="app.js?v=20261228-smooth-route-v2"></script>
+<script src="app.js?v=20270101-partners-no-flash-v1"></script>
 <script src="matt-login-alias.js?v=1"></script>
 <script src="auth-ui.js?v=20261228-tracker-v1"></script>
 <script src="lobby-config.js?v=1"></script>
@@ -334,7 +340,7 @@
  </div>
 </div>
 
-<script src="bonus-tasks.js?v=20261223-eventy-v3"></script><script src="moderator-specialty.js?v=20261223-eventy-v3"></script><script src="bonus.js?v=20261223-eventy-v3"></script><script src="partners.js?v=20261223-partners-public-v3"></script></body>
+<script src="bonus-tasks.js?v=20261223-eventy-v3"></script><script src="moderator-specialty.js?v=20261223-eventy-v3"></script><script src="bonus.js?v=20261223-eventy-v3"></script><script src="partners.js?v=20270101-no-flash-v1"></script></body>
 </html>
 
 

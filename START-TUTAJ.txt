@@ -1,0 +1,31 @@
+MATT'S WORLD | Poprawka ładowania współprac | 01.01.2027
+
+Aktualizacja przygotowana na podstawie Website-main (17).zip.
+
+1. Wypakuj archiwum.
+2. W swoim aktualnym repozytorium GitHub podmień cztery pliki w głównym katalogu:
+   index.html
+   app.js
+   partners.js
+   partners.css
+   Nie usuwaj pozostałych plików. Nie wgrywaj START-TUTAJ.txt.
+3. Zatwierdź wszystkie cztery zmiany jednocześnie (Commit changes).
+4. Poczekaj na publikację GitHub Pages (Actions).
+5. Wejdź na stronę i wykonaj Ctrl+F5. Następnie sprawdź zakładkę Współprace:
+   - pierwsze wejście w oknie incognito;
+   - przejście START -> WSPÓŁPRACE kilka razy;
+   - wejście bezpośrednio na /partners po odświeżeniu;
+   - wejście po zalogowaniu i otwarcie panelu Zarządzaj współpracami.
+   Kafelki nie powinny pokazywać surowego tekstu ani olbrzymich grafik.
+6. Przy wolnym połączeniu może się chwilę wyświetlać "Wczytywanie współprac…".
+   Zamiast nieostylowanych elementów pozostaje jednolity widok.
+   Niedostępne obrazki nie blokują bezterminowo wyświetlenia pozostałych.
+
+Bez zmian w danych Firestore, nowych bazach, regułach Firebase, Workerach,
+MATT TRACKER i pozostałych botach. Nie trzeba wykonywać migracji ani ponownie
+autoryzować kont. Zachowano dotychczasowe grafiki, linki, kody i uprawnienia.
+Wersje plików w index.html i partners.js zostały zaktualizowane.
+
+Weryfikacja: sprawdzono składnię JavaScript i testy symulacyjne cyklu
+ładowania CSS, obrazów, aktualizacji danych, anulowania starych renderów
+i błędów. Test na opublikowanej stronie należy wykonać po wdrożeniu.

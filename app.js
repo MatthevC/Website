@@ -421,7 +421,7 @@ const pages = {
 
   partners: {
     title: "WSPÓŁPRACE",
-    body: '<div class="container content-wrap partners-page"><div id="matt-partners-page"></div></div>'
+    body: '<div class="container content-wrap partners-page"><div id="matt-partners-page"><div class="matt-partners-loading" role="status">Wczytywanie współprac…</div></div></div>'
   },
 
   contact: {
@@ -3819,7 +3819,7 @@ async function render() {
   }
   const routeQuery = new URLSearchParams(rawQuery);
 
-  if (path === "partners") window.scrollTo(0, 0);
+  if (path === "partners" && __mattVisibleRoute !== routeId) window.scrollTo(0, 0);
 
   if ((path === "viewer/lobby" || path === "viewer/vip" || path === "vip" || path === "vip/how-to" || path === "vip/benefits") && !routeQuery.get("jump")) {
     window.scrollTo(0, 0);
@@ -3930,7 +3930,11 @@ async function render() {
       if (typeof window.updateEditButtons === "function") window.updateEditButtons();
     }
   } else {
+    // Aktualizacja CMS/uprawnień nie powinna demontować już wystylizowanych współprac.
+    const retainPartners = path === "partners" && __mattVisibleRoute === routeId &&
+      mattCanRetainView(__mattVisibleAccess, access) ? app.querySelector("#matt-partners-page") : null;
     app.innerHTML = (path === "viewer/downloads" || path === "downloads") ? downloadsPage() : page.body;
+    if (retainPartners) app.querySelector("#matt-partners-page")?.replaceWith(retainPartners);
   }
 
   if (window.MattCMS) window.MattCMS.applyRoute(path || "home");
