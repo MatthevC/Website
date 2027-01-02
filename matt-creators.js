@@ -12,11 +12,12 @@
   const clean=new URL(url.href);clean.searchParams.delete('pair');
   history.replaceState(history.state,'',clean.pathname+clean.search+clean.hash);
  }
+ let autoPairing=null;
  let pair=sessionStorage.getItem(pairKey)||'',root=null,opening=null,refreshTimer=null,busy=false,closed=false,previousFocus=null;
  const el=(tag,cls='',text='')=>{let e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
  const button=(text,handler,kind='')=>{const b=el('button','mc-button '+kind,text);b.type='button';b.addEventListener('click',handler);return b;};
  const fmt=v=>v?new Date(v*1000).toLocaleString('pl-PL',{dateStyle:'short',timeStyle:'short'}):'—';
- const map={pending:'Oczekuje',active:'Aktywny',blocked:'Zablokowany'};
+ const map={pending:'Oczekuje na zatwierdzenie',active:'Aktywny',blocked:'Zablokowany'};
  async function api(path,body){
   if(sessionStorage.getItem('matt_preview_as_moderator'))throw Error('Wyłącz podgląd konta.');
   const bridge=window.firebaseClient;
@@ -45,7 +46,7 @@
  function membership(me){
   const m=me.member,s=section('Twój profil twórcy');
   const top=el('div','mc-profile');top.append(el('strong','',m.label),stateTag(m.state));s.append(top);
-  s.append(p(m.state==='pending'?'Twoja prośba o dostęp czeka na decyzję właściciela.':m.state==='blocked'?'Właściciel zablokował licencję. Nie możesz uruchamiać funkcji MATT.':'Dostęp do wersji testowej aplikacji jest aktywny.'));
+  s.append(p(m.state==='pending'?'Twoje zgłoszenie zostało zarejestrowane. Aby uzyskać dostęp do MATT Creator Center, skontaktuj się z MatthevC, właścicielem MATT’S WORLD. Dostęp do oprogramowania zostanie udostępniony po zatwierdzeniu Twojego zgłoszenia.':m.state==='blocked'?'Właściciel zablokował licencję. Nie możesz uruchamiać funkcji MATT.':'Dostęp do wersji testowej aplikacji jest aktywny.'));
   if(m.state!=='active')return s;
   if(me.needsTwitch||!m.twitchLogin){
    s.append(p('Połącz własny kanał Twitch. Na tym etapie autoryzacja dotyczy identyfikacji kanału, bez uprawnień do moderowania.'));
@@ -70,16 +71,32 @@
  async function pairing(me){
   if(!pair)return null;
   const s=section('Logowanie do aplikacji Windows');
-  if(me.member.state!=='active'||me.needsTwitch){s.append(p('Najpierw uzyskaj aktywną licencję i potwierdź Twitch. Jeżeli kod wygaśnie, wygeneruj nowy w aplikacji.'));return s;}
+  if(me.member.state==='pending'){s.append(p('Zatwierdzenie logowania na komputerze będzie możliwe po aktywacji licencji przez MatthevC i połączeniu konta Twitch. Jeżeli kod wygaśnie, wygeneruj nowy w aplikacji.'));return s;}
+  if(me.member.state==='blocked'){s.append(p('Logowanie do aplikacji jest niedostępne. W sprawie dostępu skontaktuj się z MatthevC.'));return s;}
+  if(me.member.state!=='active'||me.needsTwitch){s.append(p('Najpierw potwierdź połączenie z Twitch. Jeżeli kod wygaśnie, wygeneruj nowy w aplikacji.'));return s;}
   try{
    const r=await api('/site/pair?code='+encodeURIComponent(pair));
-   s.append(el('strong','','Komputer: '+r.device),p('Kod: '+r.code),p('Zatwierdź wyłącznie logowanie, które samodzielnie rozpocząłeś. Kod wygaśnie o '+fmt(r.expires)+'.'));
-   if(r.confirmed){s.append(p('Zatwierdzono. Wróć do programu Windows.','mc-success'));}
-   else s.append(act('Zatwierdź logowanie na tym komputerze',async()=>{
+   s.append(el('strong','','Komputer: '+r.device));
+   if(r.confirmed){sessionStorage.removeItem(pairKey);pair='';s.append(p('Logowanie zatwierdzone. Wróć do programu Windows.','mc-success'));}
+   else if(r.trusted){
+    const code=pair;
+    // POST requires the authenticated site session; the server independently
+    // verifies that this exact random device identity was previously paired.
+    // Avoid duplicate requests if the site's auth event refreshes the panel.
+    if(!autoPairing||autoPairing.code!==code){
+     autoPairing={code,promise:api('/site/pair/resume',{code})};
+    }
+    try{await autoPairing.promise;if(pair===code){sessionStorage.removeItem(pairKey);pair='';}
+     s.append(p('Zaufany komputer. Zalogowano automatycznie. Możesz wrócić do aplikacji Windows.','mc-success'));
+    }catch(e){if(autoPairing?.code===code)autoPairing=null;throw e;}
+   }
+   else {
+    s.append(p('Kod: '+r.code),p('Pierwsze logowanie na tym komputerze. Potwierdź wyłącznie logowanie, które samodzielnie rozpocząłeś. Kod wygaśnie o '+fmt(r.expires)+'.'));
+    s.append(act('Zatwierdź ten komputer',async()=>{
     if(!confirm('Czy dane komputera i kod zgadzają się z Twoim oknem MATT?'))return;
     await api('/site/pair/approve',{code:pair});sessionStorage.removeItem(pairKey);pair='';
     await load();notify('Zatwierdzono. Wróć do aplikacji Windows.');
-   },'primary'));
+   },'primary'));}
   }catch(e){s.append(p(e.message,'mc-error'));s.append(act('Usuń stary kod',async()=>{pair='';sessionStorage.removeItem(pairKey);await load();}));}
   return s;
  }
@@ -137,7 +154,7 @@
   branding.append(el('span','mc-mark','MATT'),title,el('small','','MATT’S WORLD'));h.append(branding);
   const actions=el('div','mc-actions'),back=button('Wróć na stronę',close);actions.append(button('Odśwież',()=>{if(!busy)load();}),back);h.append(actions);
   const feedback=el('div','mc-feedback');feedback.setAttribute('aria-live','polite');
-  main.append(h,p('Wersja pilotażowa 2.0: licencje, Twitch oraz parowanie i test ręcznej kolejki MATT LOBBY Cloud. Pozostałe boty wymagają integracji.','mc-pilot'),feedback,el('div','mc-content'));
+  main.append(h,p('MATT Creator Center 2.1: logowanie na zaufanym komputerze, licencje i połączenie Twitch.','mc-pilot'),feedback,el('div','mc-content'));
   root.append(main);document.body.append(root);document.body.classList.add('mc-open');back.focus();
   root.addEventListener('keydown',e=>{
    if(e.key==='Escape'){e.preventDefault();close();return;}
